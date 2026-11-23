@@ -3,7 +3,7 @@
 Emails.py
 =========
 MÓDULO DE E-MAILS
-------------------
+-----------------
 Responsável pelos botões do grupo "E-mails":
     - E-mail Cotação  (monta ASSUNTO + CORPO do e-mail de Pedido de
                         Cotação, prontos para copiar, a partir das
@@ -21,10 +21,10 @@ Fluxo do E-mail Cotação:
        gerar_objeto_automatico, função compartilhada em GeradorCotacao.py)
        e lê o SEI.
     3) Pergunta ao usuário: PUBLICAÇÃO (1ª a 10ª), PRAZO em dias úteis
-       (padrão 3), HORAS de recebimento (HH:MM) e se é com EXCLUSIVIDADE.
-    4) Calcula DATARECEBIMENTO somando o PRAZO em dias úteis a partir de
-       hoje, pulando sábados, domingos e os feriados cadastrados
-       (FERIADOS, ver acao_gerenciar_feriados).
+       (padrão 3), HORAS de recebimento (ex.: 10 ou 10:30) e se é com
+       EXCLUSIVIDADE.
+    4) Exibe a data de recebimento enquanto o prazo é informado, pulando
+       sábados, domingos e os feriados cadastrados.
     5) Monta o ASSUNTO e o CORPO do e-mail (texto padrão da SES/PDPAS,
        igual aos modelos reais) e exibe numa tela com botões de Copiar.
 
@@ -51,6 +51,7 @@ sempre que um novo e-mail de cotação for montado.
 """
 
 import datetime
+import re
 import tkinter as tk
 from Mensagens import messagebox
 
@@ -60,7 +61,7 @@ from GeradorCotacao import (
     centralizar_janela,
     COR_FUNDO_APP, COR_TEXTO, COR_TEXTO_SEC, COR_DESTAQUE,
     FONTE_ENTRY, FONTE_SECAO, FONTE_BOTAO, FONTE_TABELA,
-    formatar_data, formatar_hora, formatar_apenas_digitos,
+    formatar_data, formatar_apenas_digitos,
     carregar_feriados, salvar_feriados, obter_datas_feriados, somar_dias_uteis,
     buscar_cotacoes_na_planilha, gerar_objeto_automatico, CONTATOS_ORDEM_PADRAO,
     salvar_config,
@@ -69,7 +70,7 @@ from GeradorCotacao import (
 # ----------------------------------------------------------------------
 # VERSÃO
 # ----------------------------------------------------------------------
-VERSAO_APP = "Versão 1 de 19/11/2026"
+VERSAO_APP = "Versão 1 de 23/11/2026"
 
 # ----------------------------------------------------------------------
 # OPÇÕES DE PUBLICAÇÃO (1ª a 10ª)
@@ -468,7 +469,7 @@ def montar_texto_email_ordem(tipo_planilha, origem, codigo_cotacao, ano, vencedo
             "material e 4,8% para serviço) conforme IN RFB nº 2145/2023.")
         linhas.append(
             "    - Empresas do DF: pagamentos acima de R$ 5.000,00 serão efetuados somente em "
-            "conta do BRB, conforme Decreto Distrital nº 32.767/2011, art. 6º.")
+            "conta do BRB, conforme Decreto Distrital Nº 32.767/2011, art. 6º.")
         linhas.append("")
         linhas.append("4. Instalação e Montagem (quando aplicável)")
         linhas.append("")
@@ -595,11 +596,7 @@ class EmailMixin:
         if dados is None:
             return
 
-        feriados = carregar_feriados()
-        datas_feriados = obter_datas_feriados(feriados)
-        data_recebimento = somar_dias_uteis(
-            datetime.date.today(), dados["prazo_dias"], datas_feriados)
-        data_recebimento_texto = data_recebimento.strftime("%d/%m/%Y")
+        data_recebimento_texto = dados["data_recebimento"].strftime("%d/%m/%Y")
 
         assunto, corpo, indice_linha_prazo = self._montar_texto_email_cotacao(
             codigos=[g["codigo"] for g in grupos_cotacao], ano=ano, grupos_cotacao=grupos_cotacao,
@@ -610,82 +607,160 @@ class EmailMixin:
         self._mostrar_email_gerado(assunto, corpo, indice_linha_prazo, titulo="E-mail Cotação")
 
     def _perguntar_dados_email_cotacao(self):
-        """Pergunta PUBLICAÇÃO, PRAZO (dias úteis, padrão 3), HORAS de
-        recebimento e se é cotação com EXCLUSIVIDADE. Devolve um dict com
-        as respostas, ou None se a janela for fechada sem confirmar."""
+        """Pergunta os dados da cotação e exibe a data de recebimento
+        conforme o prazo em dias úteis. Devolve None ao fechar sem confirmar."""
+        data_base = datetime.date.today()
+        datas_feriados = obter_datas_feriados(carregar_feriados())
+        dias_semana = (
+            "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
+            "sexta-feira", "sábado", "domingo",
+        )
+
         janela = ctk.CTkToplevel(self)
+        janela.withdraw()
         janela.title("Dados do E-mail de Cotação")
         janela.configure(fg_color=COR_FUNDO_APP)
-        janela.geometry("900x900")
-        centralizar_janela(janela)
-        janela.grab_set()
+        janela.transient(self.winfo_toplevel())
+        janela.resizable(True, True)
+
+        # Usa pixels da tela sem reaplicar o fator de escala do CustomTkinter.
+        largura_tela = janela.winfo_screenwidth()
+        altura_util = janela.winfo_screenheight() - 56
+        largura = min(1200, largura_tela - 48)
+        altura = min(900, altura_util - 32)
+        x = (largura_tela - largura) // 2
+        y = (altura_util - altura) // 2
+        tk.Wm.geometry(janela, f"{largura}x{altura}+{x}+{y}")
+
+        fonte_secao = ctk.CTkFont(family="Segoe UI", size=17, weight="bold")
+        fonte_campo = ctk.CTkFont(family="Segoe UI", size=16)
+        fonte_corpo = ctk.CTkFont(family="Segoe UI", size=17)
+        fonte_botao = ctk.CTkFont(family="Segoe UI", size=16, weight="bold")
+        fonte_versao = ctk.CTkFont(family="Segoe UI", size=14)
+
+        topo = ctk.CTkFrame(janela, fg_color="transparent")
+        topo.pack(fill="x", padx=16, pady=(10, 4))
+        ctk.CTkLabel(topo, text="E-MAIL DE COTAÇÃO", font=fonte_secao,
+                     text_color=COR_TEXTO).pack(side="left")
+        ctk.CTkLabel(topo, text=VERSAO_APP, font=fonte_versao,
+                     text_color=COR_TEXTO_SEC).pack(side="right")
+
         rodape = ctk.CTkFrame(janela, fg_color="transparent")
-        rodape.pack(side="bottom", fill="x")
-        conteudo = ctk.CTkScrollableFrame(janela)
-        conteudo.pack(fill="both", expand=True)
+        rodape.pack(side="bottom", fill="x", padx=16)
 
-        ctk.CTkLabel(conteudo, text="PUBLICAÇÃO:", font=FONTE_SECAO, text_color=COR_TEXTO
-                     ).pack(anchor="w", padx=16, pady=(16, 2))
-        var_publicacao = tk.StringVar(value=PUBLICACOES_DISPONIVEIS[0])
-        ctk.CTkOptionMenu(conteudo, values=PUBLICACOES_DISPONIVEIS, variable=var_publicacao,
-                          font=FONTE_ENTRY, dropdown_font=FONTE_ENTRY, height=32
-                          ).pack(fill="x", padx=16, pady=(0, 10))
+        conteudo = ctk.CTkFrame(janela, fg_color="transparent")
+        conteudo.pack(fill="both", expand=True, padx=16)
 
-        ctk.CTkLabel(conteudo, text="PRAZO para recebimento (dias úteis):", font=FONTE_SECAO,
-                     text_color=COR_TEXTO).pack(anchor="w", padx=16, pady=(0, 2))
-        entry_prazo = ctk.CTkEntry(conteudo, font=FONTE_ENTRY, height=32)
-        entry_prazo.insert(0, "3")
-        entry_prazo.pack(fill="x", padx=16, pady=(0, 10))
-        entry_prazo.bind("<KeyRelease>", lambda e: self._aplicar_mascara_generica(
-            entry_prazo, lambda t: formatar_apenas_digitos(t, 2)))
+        campos = ctk.CTkFrame(conteudo, fg_color="transparent")
+        campos.pack(fill="x")
+        campos.grid_columnconfigure(0, weight=1, uniform="campos")
+        campos.grid_columnconfigure(1, weight=1, uniform="campos")
 
-        ctk.CTkLabel(conteudo, text="HORAS de recebimento (HH:MM):", font=FONTE_SECAO,
-                     text_color=COR_TEXTO).pack(anchor="w", padx=16, pady=(0, 2))
-        entry_horas = ctk.CTkEntry(conteudo, font=FONTE_ENTRY, height=32, placeholder_text="18:00")
-        entry_horas.pack(fill="x", padx=16, pady=(0, 10))
-        entry_horas.bind("<KeyRelease>", lambda e: self._aplicar_mascara_generica(
-            entry_horas, formatar_hora))
+        ctk.CTkLabel(campos, text="PUBLICAÇÃO:", font=fonte_secao,
+                     text_color=COR_TEXTO).grid(row=0, column=0, sticky="w")
+        var_publicacao = tk.StringVar(master=janela, value=PUBLICACOES_DISPONIVEIS[0])
+        ctk.CTkOptionMenu(
+            campos, values=PUBLICACOES_DISPONIVEIS, variable=var_publicacao,
+            font=fonte_campo, dropdown_font=fonte_campo, height=34
+        ).grid(row=1, column=0, sticky="ew", padx=(0, 8))
 
-        var_exclusividade = tk.BooleanVar(value=False)
+        ctk.CTkLabel(campos, text="HORAS de recebimento:", font=fonte_secao,
+                     text_color=COR_TEXTO).grid(row=0, column=1, padx=(8, 0), sticky="w")
+        entry_horas = ctk.CTkEntry(
+            campos, font=fonte_campo, height=34, placeholder_text="Ex.: 10 ou 10:30"
+        )
+        entry_horas.grid(row=1, column=1, sticky="ew", padx=(8, 0))
+
+        linha_prazo = ctk.CTkFrame(conteudo, fg_color="transparent")
+        linha_prazo.pack(fill="x", pady=(6, 2))
+        ctk.CTkLabel(linha_prazo, text="PRAZO para recebimento (dias úteis):", font=fonte_secao,
+                     text_color=COR_TEXTO).pack(side="left")
+
+        var_prazo = tk.StringVar(master=janela, value="3")
+        entry_prazo = ctk.CTkEntry(
+            linha_prazo, textvariable=var_prazo, font=fonte_campo,
+            height=34, width=54, justify="center",
+            validate="key", validatecommand=(
+                janela.register(lambda valor: re.fullmatch(r"[0-9]{0,2}", valor) is not None),
+                "%P",
+            ),
+        )
+        entry_prazo.pack(side="left", padx=(8, 10))
+
+        data_inicial = somar_dias_uteis(data_base, 3, datas_feriados)
+        label_data = ctk.CTkLabel(
+            linha_prazo,
+            text=f"{data_inicial:%d/%m/%Y} — {dias_semana[data_inicial.weekday()]}",
+            font=fonte_secao, text_color=COR_TEXTO,
+        )
+        label_data.pack(side="left")
+
+        var_prazo.trace_add(
+            "write",
+            lambda *_: label_data.configure(
+                text=f"{data:%d/%m/%Y} — {dias_semana[data.weekday()]}"
+                if (prazo := int(var_prazo.get() or "0"))
+                and (data := somar_dias_uteis(data_base, prazo, datas_feriados))
+                else "—"
+            ),
+        )
+
+        var_exclusividade = tk.BooleanVar(master=janela, value=False)
         ctk.CTkCheckBox(
             conteudo, text="Cotação com EXCLUSIVIDADE (inclui texto sobre Carta de Exclusividade)",
-            variable=var_exclusividade, font=FONTE_TABELA, text_color=COR_TEXTO
-        ).pack(anchor="w", padx=16, pady=(6, 10))
+            variable=var_exclusividade, font=fonte_campo, text_color=COR_TEXTO
+        ).pack(anchor="w", pady=(4, 4))
 
-        ctk.CTkLabel(conteudo, text="Texto do e-mail — itens 3 a 14 (editável):", font=FONTE_SECAO,
-                     text_color=COR_TEXTO).pack(anchor="w", padx=16, pady=(6, 2))
-        entry_corpo = ctk.CTkTextbox(conteudo, font=FONTE_ENTRY, height=300, wrap="word")
-        entry_corpo.pack(fill="both", expand=True, padx=16, pady=(0, 8))
+        ctk.CTkLabel(conteudo, text="Texto do e-mail — itens 3 a 14 (editável):", font=fonte_secao,
+                     text_color=COR_TEXTO).pack(anchor="w", pady=(2, 2))
+        entry_corpo = ctk.CTkTextbox(conteudo, font=fonte_corpo, height=360, wrap="word")
+        entry_corpo.pack(fill="both", expand=True)
         entry_corpo.insert("1.0", "\n".join(TEXTO_CORPO_BASE))
+        entry_corpo.see("1.0")
 
         resultado = {"valor": None}
 
         def confirmar():
-            prazo_texto = entry_prazo.get().strip()
+            prazo_valor = int(var_prazo.get() or "0")
+            if not 1 <= prazo_valor <= 99:
+                messagebox.showwarning("Atenção", "Informe um PRAZO de 1 a 99 dias úteis.")
+                entry_prazo.focus_set()
+                return
+
             horas_texto = entry_horas.get().strip()
-            try:
-                prazo_valor = int(prazo_texto)
-            except ValueError:
-                prazo_valor = 0
-            if prazo_valor <= 0:
-                messagebox.showwarning("Atenção", "Informe um PRAZO válido (em dias úteis).")
+            if re.fullmatch(r"[0-9]{1,2}", horas_texto):
+                horas_texto += ":00"
+            elif re.fullmatch(r"[0-9]{3,4}", horas_texto):
+                horas_texto = f"{horas_texto[:-2]}:{horas_texto[-2:]}"
+
+            horario = re.fullmatch(r"([0-9]{1,2}):([0-9]{2})", horas_texto)
+            if horario is None or int(horario[1]) > 23 or int(horario[2]) > 59:
+                messagebox.showwarning(
+                    "Atenção",
+                    "Informe um horário válido entre 00:00 e 23:59.\n"
+                    "Exemplos: 10, 10:00 ou 1030.",
+                )
+                entry_horas.focus_set()
                 return
-            if len(horas_texto) != 5:
-                messagebox.showwarning("Atenção", "Informe as HORAS completas (HH:MM).")
-                return
+
             resultado["valor"] = {
                 "publicacao": var_publicacao.get(),
                 "prazo_dias": prazo_valor,
-                "horas": horas_texto,
+                "data_recebimento": somar_dias_uteis(data_base, prazo_valor, datas_feriados),
+                "horas": f"{int(horario[1]):02d}:{int(horario[2]):02d}",
                 "exclusividade": var_exclusividade.get(),
                 "texto_corpo": entry_corpo.get("1.0", "end-1c"),
             }
             janela.destroy()
 
-        ctk.CTkButton(rodape, text="Gerar e-mail", font=FONTE_BOTAO, height=36,
-                      fg_color=COR_DESTAQUE, command=confirmar).pack(pady=(10, 16))
+        ctk.CTkButton(rodape, text="Gerar e-mail", font=fonte_botao, height=36,
+                      fg_color=COR_DESTAQUE, command=confirmar).pack(pady=(8, 10))
 
         janela.protocol("WM_DELETE_WINDOW", janela.destroy)
+        janela.deiconify()
+        janela.wait_visibility()
+        janela.grab_set()
+        entry_horas.focus_set()
         self.wait_window(janela)
         return resultado["valor"]
 
@@ -733,40 +808,67 @@ class EmailMixin:
 
     def _mostrar_email_gerado(self, assunto, corpo, indice_linha_destaque=None, titulo="E-mail"):
         janela = ctk.CTkToplevel(self)
+        janela.withdraw()
         janela.title(titulo)
         janela.configure(fg_color=COR_FUNDO_APP)
-        janela.geometry("900x700")
-        centralizar_janela(janela)
-        janela.grab_set()
+        janela.transient(self.winfo_toplevel())
+        janela.resizable(True, True)
 
-        ctk.CTkLabel(janela, text="ASSUNTO:", font=FONTE_SECAO, text_color=COR_TEXTO
-                     ).pack(anchor="w", padx=16, pady=(16, 2))
+        largura_tela = janela.winfo_screenwidth()
+        altura_util = janela.winfo_screenheight() - 56
+        largura = min(1200, largura_tela - 48)
+        altura = min(900, altura_util - 32)
+        x = (largura_tela - largura) // 2
+        y = (altura_util - altura) // 2
+        tk.Wm.geometry(janela, f"{largura}x{altura}+{x}+{y}")
+
+        fonte_secao = ctk.CTkFont(family="Segoe UI", size=17, weight="bold")
+        fonte_campo = ctk.CTkFont(family="Segoe UI", size=16)
+        fonte_corpo = ctk.CTkFont(family="Segoe UI", size=17)
+        fonte_botao = ctk.CTkFont(family="Segoe UI", size=16, weight="bold")
+        fonte_versao = ctk.CTkFont(family="Segoe UI", size=14)
+
+        topo = ctk.CTkFrame(janela, fg_color="transparent")
+        topo.pack(fill="x", padx=16, pady=(10, 4))
+        ctk.CTkLabel(topo, text=titulo.upper(), font=fonte_secao,
+                     text_color=COR_TEXTO).pack(side="left")
+        ctk.CTkLabel(topo, text=VERSAO_APP, font=fonte_versao,
+                     text_color=COR_TEXTO_SEC).pack(side="right")
+
+        rodape = ctk.CTkFrame(janela, fg_color="transparent")
+        rodape.pack(side="bottom", fill="x", padx=16, pady=(8, 10))
+        ctk.CTkButton(rodape, text="Fechar", font=fonte_botao, height=34,
+                      command=janela.destroy).pack(side="right")
+        ctk.CTkButton(rodape, text="Copiar corpo do e-mail", font=fonte_botao, height=34,
+                      fg_color=COR_DESTAQUE,
+                      command=lambda: self._copiar_para_area_transferencia(corpo)
+                      ).pack(side="right", padx=(0, 8))
+
+        ctk.CTkLabel(janela, text="ASSUNTO:", font=fonte_secao, text_color=COR_TEXTO
+                     ).pack(anchor="w", padx=16, pady=(0, 2))
         linha_assunto = ctk.CTkFrame(janela, fg_color="transparent")
-        linha_assunto.pack(fill="x", padx=16, pady=(0, 10))
+        linha_assunto.pack(fill="x", padx=16, pady=(0, 4))
         linha_assunto.grid_columnconfigure(0, weight=1)
-        entry_assunto = ctk.CTkEntry(linha_assunto, font=FONTE_ENTRY, height=34)
+        entry_assunto = ctk.CTkEntry(linha_assunto, font=fonte_campo, height=34)
         entry_assunto.grid(row=0, column=0, sticky="ew")
         entry_assunto.insert(0, assunto)
         entry_assunto.configure(state="readonly")
-        ctk.CTkButton(linha_assunto, text="Copiar", width=80, height=34, font=FONTE_BOTAO,
+        ctk.CTkButton(linha_assunto, text="Copiar", width=90, height=34, font=fonte_botao,
                       command=lambda: self._copiar_para_area_transferencia(assunto)
                       ).grid(row=0, column=1, padx=(6, 0))
 
-        ctk.CTkLabel(janela, text="CORPO DO E-MAIL:", font=FONTE_SECAO, text_color=COR_TEXTO
+        ctk.CTkLabel(janela, text="CORPO DO E-MAIL:", font=fonte_secao, text_color=COR_TEXTO
                      ).pack(anchor="w", padx=16, pady=(0, 2))
-        caixa = ctk.CTkTextbox(janela, font=FONTE_ENTRY, wrap="word", height=480)
-        caixa.pack(fill="both", expand=True, padx=16, pady=(0, 10))
+        caixa = ctk.CTkTextbox(janela, font=fonte_corpo, wrap="word", height=480)
+        caixa.pack(fill="both", expand=True, padx=16)
         caixa.insert("1.0", corpo)
+        caixa.see("1.0")
 
-        # Destaque visual (fonte maior, negrito, vermelho) na linha do item
-        # 2 — só na prévia em tela, reproduzindo o estilo dos modelos reais
-        # de e-mail enviados por PDPAS. É só um bônus visual: se a versão
-        # do customtkinter não expuser o widget interno, o destaque é
-        # simplesmente ignorado e o texto continua legível normalmente.
+        # Destaque visual do item 2, apenas na prévia.
         if indice_linha_destaque is not None:
             try:
                 texto_interno = caixa._textbox
-                linha_tk = indice_linha_destaque + 1  # Tkinter Text conta linhas a partir de 1
+                linha_tk = indice_linha_destaque + 1
                 texto_interno.tag_add("destaque_prazo", f"{linha_tk}.0", f"{linha_tk}.end")
                 texto_interno.tag_config("destaque_prazo", foreground="#ff4d4d",
                                          font=("Segoe UI", 15, "bold"))
@@ -774,13 +876,10 @@ class EmailMixin:
                 pass
 
         caixa.configure(state="disabled")
-
-        ctk.CTkButton(janela, text="Copiar corpo do e-mail", font=FONTE_BOTAO, height=34,
-                      fg_color=COR_DESTAQUE,
-                      command=lambda: self._copiar_para_area_transferencia(corpo)
-                      ).pack(pady=(0, 8))
-        ctk.CTkButton(janela, text="Fechar", font=FONTE_BOTAO, height=34,
-                      command=janela.destroy).pack(pady=(0, 16))
+        janela.protocol("WM_DELETE_WINDOW", janela.destroy)
+        janela.deiconify()
+        janela.wait_visibility()
+        janela.grab_set()
 
     # ==================================================================
     # E-MAIL ORDEM
@@ -1180,7 +1279,7 @@ class EmailMixin:
             listar_feriados()
             if registro_em_edicao["data_original"] == data:
                 limpar_formulario()
-            tk_messagebox.showinfo("Sucesso", f"Feriado {texto} removido.")
+            tk_messagebox.showinfo("Sucesso", "Feriado removido.")
 
         def selecionar_tudo():
             try:
@@ -1243,7 +1342,4 @@ class EmailMixin:
         lista.bind("<Double-1>", lambda e: carregar_para_editar())
 
         listar_feriados()
-
-
-        recarregar_lista()
         janela.protocol("WM_DELETE_WINDOW", janela.destroy)
