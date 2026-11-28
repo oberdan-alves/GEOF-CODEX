@@ -520,6 +520,9 @@ def buscar_cotacoes_na_planilha(caminho_arquivo: str, codigos_cotacao: list, ano
             continue
         if ano_norm and ano_linha and ano_linha != ano_norm:
             continue
+        valor_codigo = linha[idx["codigo"] - 1].value
+        if isinstance(valor_codigo, float) and valor_codigo.is_integer():
+            valor_codigo = int(valor_codigo)
         linhas_encontradas.append({
             "TR": corrigir_acentuacao(linha[idx["tr"] - 1].value),
             "ORIGEM": corrigir_acentuacao(linha[idx["origem"] - 1].value),
@@ -528,7 +531,7 @@ def buscar_cotacoes_na_planilha(caminho_arquivo: str, codigos_cotacao: list, ano
             "COTACAO_BRUTA": val_cotacao,
             "SEI": corrigir_acentuacao(linha[idx["sei"] - 1].value),
             "ITEM": linha[idx["item"] - 1].value,
-            "CODIGO": corrigir_acentuacao(linha[idx["codigo"] - 1].value),
+            "CODIGO": corrigir_acentuacao(valor_codigo),
             "DESCRICAO": corrigir_acentuacao(linha[idx["descricao"] - 1].value),
             "UN": corrigir_acentuacao(linha[idx["un"] - 1].value),
             "QTD": linha[idx["qtd"] - 1].value,
@@ -861,7 +864,7 @@ class _AppCotacaoBase(ctk.CTk):
     # LAYOUT GERAL
     # ------------------------------------------------------------------
     def _montar_layout(self):
-        titulo = ctk.CTkLabel(self, text="CONTROLE DE COTAÇÕES",
+        titulo = ctk.CTkLabel(self, text="CONTROLE DE COTAÇÕES  |  Versão: 2 de 25/11/2026",
                                font=FONTE_TITULO, text_color=COR_TEXTO)
         titulo.pack(pady=(8, 6))
 
@@ -876,6 +879,58 @@ class _AppCotacaoBase(ctk.CTk):
 
         # Tabela de resultados (largura total)
         self._montar_tabela(self)
+
+        # Dobra as larguras da V1 e reserva espaço para pelo menos 12 dígitos.
+        colunas_compactas = {"TR", "ORIGEM", "ITEM", "CODIGO", "UN", "QTD"}
+        colunas_alvo = colunas_compactas | {"DESCRICAO"}
+
+        def ajustar_larguras(container):
+            for widget in container.winfo_children():
+                if isinstance(widget, ttk.Treeview):
+                    colunas = {}
+                    for coluna in widget["columns"]:
+                        chave = normalizar_texto(coluna)
+                        if chave not in colunas_alvo:
+                            chave = normalizar_texto(widget.heading(coluna, "text"))
+                        if chave in colunas_alvo:
+                            colunas[chave] = coluna
+
+                    if not colunas_alvo.issubset(colunas):
+                        continue
+
+                    from tkinter import font as tkfont
+                    estilo = ttk.Style(widget)
+                    nome_estilo = widget.cget("style") or "Treeview"
+                    fonte_atual = estilo.lookup(nome_estilo, "font") or "TkDefaultFont"
+                    fonte = tkfont.Font(root=widget, font=fonte_atual)
+                    largura_12_digitos = max(fonte.measure(d * 12) for d in "0123456789") + 16
+                    ganho = 0
+                    for nome in colunas_compactas:
+                        coluna = colunas[nome]
+                        largura_atual = int(widget.column(coluna, "width"))
+                        largura_v1 = max(1, largura_atual // 2)
+                        largura_nova = max(2 * largura_v1, largura_12_digitos)
+                        widget.column(
+                            coluna,
+                            width=largura_nova,
+                            minwidth=largura_12_digitos,
+                            stretch=False,
+                        )
+                        ganho += largura_atual - largura_nova
+
+                    descricao = colunas["DESCRICAO"]
+                    largura_descricao = int(widget.column(descricao, "width"))
+                    minimo_descricao = max(1, int(widget.column(descricao, "minwidth")))
+                    widget.column(
+                        descricao, width=max(minimo_descricao, largura_descricao + ganho), stretch=True
+                    )
+                    return True
+
+                if ajustar_larguras(widget):
+                    return True
+            return False
+
+        ajustar_larguras(self)
 
         # Grupos de botões (largura total) — cada grupo chama métodos dos mixins
         self._montar_grupos_botoes(self)
