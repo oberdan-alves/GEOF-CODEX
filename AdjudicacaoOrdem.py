@@ -55,7 +55,7 @@ from GeradorCotacao import (
 from Mapa import (carregar_fornecedores_completo, formatar_quantidade_proposta,
                   calcular_total_proposta, formatar_total_proposta)
 
-TITULOS_PESQUISA_PADRAO = ("Média¹ Mapa GDF", "Mediana² Painel Federal")
+TITULOS_PESQUISA_PADRAO = ("Média¹ Mapa GDF", "Art. 88, II")
 OPCOES_PUBLICACAO = [f"{i}ª PUBLICAÇÃO" for i in range(1, 6)]
 TEXTO_PUBLICACAO_PADRAO = "A Publicação no Diário Oficial do DF será realizada pelo SEI 00060-00308906/2026-01"
 STATUS_ITEM = {
@@ -177,7 +177,7 @@ def adicionar_dica_status(botao, texto):
     botao.bind("<Leave>", ocultar)
     botao.bind("<ButtonPress-1>", ocultar)
     botao.bind("<Destroy>", ocultar)
-TEXTO_PESQUISA_PADRAO = 'Como pesquisa de preços foram consultados:\n1 - O preço médio do Mapa de Preços do GDF, conforme art. 88, inciso I e art. 90, § 1º, do Decreto 44.330/2023;\n2 - A mediana do Painel de Preços Federal no Compras.gov, conforme o art. 23, § 1º, inciso I, da Lei nº 14.133/2021 e art. 88, inciso II, do Decreto 44.330/2023;\n3 - Pesquisa direta com fornecedores, conforme art. 88, inciso IV e art. 108 do Decreto 44.330/2023.\n4 - Considerando o art. 90, § 3º do Decreto 44.330/2023 "Na impossibilidade de cumprimento do disposto no caput, deverá ser juntada aos autos comprovação e justificativa do agente responsável."\n5 - O preço de referência foi fixado com base no art. 102 Decreto 44.330/2023 "O valor de referência de cada item será o menor preço obtido após o cálculo da média e mediana final dos valores válidos contidos na pesquisa de preços."\nEm função do que se apresenta na planilha acima, das necessidades expostas no Termo de Referência e que o(s) produto(s) ofertado(s) atende(m) ao(s) requisito(s) de melhor proposta, prevista no edital referente à presente cotação, solicitamos de V.Sª o respaldo administrativo para declarar vencedora, por terem apresentado o menor preço e/ou menor prazo de entrega, a(s) seguinte(s) empresa(s) para o(s) respectivo(s) item(ns):'
+TEXTO_PESQUISA_PADRAO = 'Como pesquisa de preços foram consultados:\n1 - O preço médio do Mapa de Preços do GDF, conforme art. 88, inciso I e art. 90, § 1º, do Decreto 44.330/2023;\n2 - Preços públicos registrados por item, conforme o art. 88, inciso II, do Decreto 44.330/2023;\n3 - Pesquisa direta com fornecedores, conforme art. 88, inciso IV e art. 108 do Decreto 44.330/2023. A inclusão das propostas na cesta é indicada por item.\n4 - Considerando o art. 90, § 3º do Decreto 44.330/2023 "Na impossibilidade de cumprimento do disposto no caput, deverá ser juntada aos autos comprovação e justificativa do agente responsável."\n5 - O preço de referência foi fixado com base no art. 102 Decreto 44.330/2023 "O valor de referência de cada item será o menor preço obtido após o cálculo da média e mediana final dos valores válidos contidos na pesquisa de preços."\nEm função do que se apresenta na planilha acima, das necessidades expostas no Termo de Referência e que o(s) produto(s) ofertado(s) atende(m) ao(s) requisito(s) de melhor proposta, prevista no edital referente à presente cotação, solicitamos de V.Sª o respaldo administrativo para declarar vencedora, por terem apresentado o menor preço e/ou menor prazo de entrega, a(s) seguinte(s) empresa(s) para o(s) respectivo(s) item(ns):'
 
 def montar_texto_pesquisa_justificativa(mapa_itens):
     observacoes = [f"ITEM {item['numero_item']} {item['observacaoitem'].strip()}"
@@ -191,6 +191,114 @@ def valores_pesquisa(item):
     return (valores + [None, None])[:2]
 
 
+
+# ADJUDICACAO_ART88II_V1
+PERGUNTA_CESTA = "As propostas vão compor a cesta de preços?"
+AVISO_CESTA_SEM_PROPOSTAS = (
+    "Não. As propostas de fornecedores não compõem a cesta de preços "
+    "e não foram consideradas na média, na mediana ou no preço de referência."
+)
+
+
+def precos_publicos_item(item):
+    """Lê o formato atual ou adapta o segundo valor de um cadastro antigo."""
+    if item.get("precos_publicos") is not None:
+        return item["precos_publicos"]
+    valor = valores_pesquisa(item)[1]
+    if valor is None:
+        return []
+    titulos = item.get("titulos_pesquisa") or []
+    descricao = str(titulos[1] or "").strip() if len(titulos) > 1 else ""
+    if descricao in ("", "Mediana² Painel Federal", "Art. 88, II", "PNCP"):
+        descricao = "PNCP"
+    return [{"descricao": descricao, "unitario": valor}]
+
+
+def fontes_pesquisa_item(item, titulo_padrao=TITULOS_PESQUISA_PADRAO[0]):
+    titulos = item.get("titulos_pesquisa") or []
+    titulo = (titulos[0] if titulos else None) or titulo_padrao
+    fontes = [(titulo, valores_pesquisa(item)[0])]
+    fontes.extend(
+        (f"Preço Público {i} — {registro['descricao']}", registro["unitario"])
+        for i, registro in enumerate(precos_publicos_item(item), 1)
+    )
+    return fontes
+
+
+def propostas_na_cesta(item):
+    return item.get("propostas_na_cesta", True) is not False
+
+
+def propostas_para_calculo(item):
+    return item["propostas"] if propostas_na_cesta(item) else []
+
+
+def valores_cesta(item):
+    return ([p["unitario"] for p in propostas_para_calculo(item)]
+            + [valor for _, valor in fontes_pesquisa_item(item) if valor is not None])
+
+
+def texto_unitario_edicao(valor):
+    """Preserva o valor ao reabrir a edição, sem arredondá-lo para centavos."""
+    if valor is None:
+        return ""
+    return format(Decimal(str(valor)), "f").replace(".", ",")
+
+
+_METODOLOGIA_ANTIGA = (
+    "Cada pesquisa externa preenchida representa um valor no conjunto, "
+    "assim como cada proposta de fornecedor mantida."
+)
+_METODOLOGIA_CESTA = (
+    "Cada pesquisa externa preenchida representa um valor no conjunto. "
+    "As propostas mantidas entram no cálculo somente quando habilitadas para o item."
+)
+
+
+def sincronizar_analise_cesta(texto, texto_auto):
+    """Atualiza a seção automática sem substituir as demais seções editadas."""
+    inicio = "3. ANÁLISE POR ITEM"
+    fim = "4. PESQUISA DE PREÇOS E JUSTIFICATIVA"
+    destino = texto.replace(_METODOLOGIA_ANTIGA, _METODOLOGIA_CESTA).splitlines()
+    origem = texto_auto.splitlines()
+    a_auto = origem.index(inicio)
+    b_auto = origem.index(fim, a_auto + 1)
+    atual = origem[a_auto:b_auto]
+    try:
+        a = destino.index(inicio)
+        b = destino.index(fim, a + 1)
+    except ValueError:
+        # Não descarta texto personalizado quando seus títulos foram alterados.
+        destino.extend(["", *atual])
+    else:
+        destino[a:b] = atual
+    return "\n".join(destino)
+
+
+def avisos_cesta_presentes(texto, texto_auto):
+    """Confere o aviso obrigatório dentro do bloco do respectivo item."""
+    inicio = "3. ANÁLISE POR ITEM"
+    fim = "4. PESQUISA DE PREÇOS E JUSTIFICATIVA"
+
+    def itens_com_aviso(conteudo):
+        itens = set()
+        cabecalho = None
+        em_itens = False
+        for linha in conteudo.splitlines():
+            if linha == inicio:
+                em_itens = True
+                cabecalho = None
+            elif linha == fim:
+                em_itens = False
+            elif em_itens and linha.startswith("ITEM "):
+                cabecalho = linha
+            elif em_itens and cabecalho and linha == AVISO_CESTA_SEM_PROPOSTAS:
+                itens.add(cabecalho)
+        return itens
+
+    return itens_com_aviso(texto_auto) <= itens_com_aviso(texto)
+
+
 def montar_texto_relatorio_pesquisa(itens, codigo, ano, dados, sei=""):
     """Relata os dados efetivamente usados, sem presumir consultas ou pareceres."""
     def moeda(valor):
@@ -202,8 +310,7 @@ def montar_texto_relatorio_pesquisa(itens, codigo, ano, dados, sei=""):
               f"Processo/publicação SEI: {sei or 'não informado'}", "", "1. OBJETO DA PESQUISA",
               dados.get("objeto") or "Objeto descrito nos itens abaixo.", "", "2. METODOLOGIA E CRITÉRIOS",
               "Este relatório apresenta as informações registradas na adjudicação. Os valores são unitários. "
-              "Cada pesquisa externa preenchida representa um valor no conjunto, assim como cada proposta de fornecedor mantida. "
-              "Campo sem valor informado não participa do cálculo.",
+              + _METODOLOGIA_CESTA + " Campo sem valor informado não participa do cálculo.",
               "A média é a soma dos valores dividida pela quantidade de valores.",
               "A mediana é o valor central da lista ordenada; se a quantidade for par, é a média dos dois valores centrais.",
               "O sistema adota como referência o menor resultado entre média e mediana.",
@@ -221,11 +328,13 @@ def montar_texto_relatorio_pesquisa(itens, codigo, ano, dados, sei=""):
         else:
             linhas.append("Situação: item em análise na adjudicação.")
         linhas.append("Fontes externas registradas:")
-        titulos = item.get("titulos_pesquisa") or dados.get("titulos_pesquisa") or TITULOS_PESQUISA_PADRAO
-        pesquisas = valores_pesquisa(item)
-        for i, titulo in enumerate(titulos):
-            valor = pesquisas[i] if i < len(pesquisas) else None
+        titulos_mapa = dados.get("titulos_pesquisa") or TITULOS_PESQUISA_PADRAO
+        fontes = fontes_pesquisa_item(item, titulos_mapa[0])
+        for titulo, valor in fontes:
             linhas.append(f"- {titulo}: {moeda(valor)}" + (" — não integra o cálculo." if valor is None else "."))
+        linhas.append(PERGUNTA_CESTA)
+        linhas.append("Sim. As propostas mantidas estão habilitadas para a cesta."
+                      if propostas_na_cesta(item) else AVISO_CESTA_SEM_PROPOSTAS)
         linhas.append("Propostas mantidas após a revisão:")
         propostas = item["propostas"]
         for proposta in propostas:
@@ -251,22 +360,25 @@ def montar_texto_relatorio_pesquisa(itens, codigo, ano, dados, sei=""):
         linhas.append("OBSERVAÇÃOITEM: " + (item.get("observacaoitem") or "Nenhuma observação registrada."))
         if item.get("cancelado"):
             continue
-        valores = sorted([p["unitario"] for p in propostas] + [v for v in pesquisas if v is not None])
-        linhas.append(f"Conjunto final: {len(propostas)} proposta(s) mantida(s) e {sum(v is not None for v in pesquisas)} valor(es) de pesquisas externas, totalizando {len(valores)} valor(es).")
+        valores = sorted(valores_cesta(item))
+        qtd_propostas = len(propostas_para_calculo(item))
+        qtd_fontes = sum(valor is not None for _, valor in fontes)
+        linhas.append(f"Conjunto final: {qtd_propostas} proposta(s) incluída(s) e "
+                      f"{qtd_fontes} valor(es) de pesquisas externas, totalizando {len(valores)} valor(es).")
         if not valores:
-            linhas.append("Não há valores para calcular média, mediana ou referência. Item sem vencedor.")
-            continue
-        media, mediana = mean(valores), median(valores)
-        referencia = min(media, mediana)
-        linhas += ["Valores em ordem crescente: " + "; ".join(moeda(v) for v in valores) + ".",
-                   f"Soma: {moeda(sum(valores))}. Média: {moeda(sum(valores))} ÷ {len(valores)} = {moeda(media)}."]
-        meio = len(valores) // 2
-        linhas.append(f"Mediana: termo central, posição {meio+1}: {moeda(mediana)}." if len(valores) % 2 else
-                      f"Mediana: média dos termos nas posições {meio} e {meio+1}: ({moeda(valores[meio-1])} + {moeda(valores[meio])}) ÷ 2 = {moeda(mediana)}.")
-        linhas += [f"REFERÊNCIA FINAL: menor entre média ({moeda(media)}) e mediana ({moeda(mediana)}) = {moeda(referencia)}.",
-                   f"Limites finais de revisão: inferior = {moeda(referencia)} × 0,5 = {moeda(referencia*0.5)}; superior = {moeda(referencia)} × 1,5 = {moeda(referencia*1.5)}."]
-        if len(valores) < 3:
-            linhas.append("Atenção: conjunto com menos de três valores. A justificativa e os documentos de suporte fazem parte do processo.")
+            linhas.append("Não há valores para calcular média, mediana ou referência.")
+        else:
+            media, mediana = mean(valores), median(valores)
+            referencia = min(media, mediana)
+            linhas += ["Valores em ordem crescente: " + "; ".join(moeda(v) for v in valores) + ".",
+                       f"Soma: {moeda(sum(valores))}. Média: {moeda(sum(valores))} ÷ {len(valores)} = {moeda(media)}."]
+            meio = len(valores) // 2
+            linhas.append(f"Mediana: termo central, posição {meio+1}: {moeda(mediana)}." if len(valores) % 2 else
+                          f"Mediana: média dos termos nas posições {meio} e {meio+1}: ({moeda(valores[meio-1])} + {moeda(valores[meio])}) ÷ 2 = {moeda(mediana)}.")
+            linhas += [f"REFERÊNCIA FINAL: menor entre média ({moeda(media)}) e mediana ({moeda(mediana)}) = {moeda(referencia)}.",
+                       f"Limites finais de revisão: inferior = {moeda(referencia)} × 0,5 = {moeda(referencia*0.5)}; superior = {moeda(referencia)} × 1,5 = {moeda(referencia*1.5)}."]
+            if len(valores) < 3:
+                linhas.append("Atenção: conjunto com menos de três valores. A justificativa e os documentos de suporte fazem parte do processo.")
         idx = item.get("vencedor_idx")
         if not texto_status_item(item) and isinstance(idx, int) and 0 <= idx < len(propostas):
             p = propostas[idx]
@@ -329,8 +441,7 @@ def formatar_pesquisa(valor):
 
 
 def recalcular_referencias(item):
-    valores = [p["unitario"] for p in item["propostas"]]
-    valores += [v for v in valores_pesquisa(item) if v is not None]
+    valores = valores_cesta(item)
     media = mean(valores) if valores else None
     mediana = median(valores) if valores else None
     referencia = min(media, mediana) if valores else None
@@ -436,6 +547,8 @@ def gerar_excel_mapa_comparativo(caminho, codigo, ano, itens, dados):
                             if isinstance(valor, str) and celula.data_type == 'f':
                                 valor = valor.replace("'Valores classificados'!", f"'{fonte_nome}'!")
                             nova = destino.cell(celula.row, celula.column, valor)
+                            if celula.data_type == 's' and isinstance(valor, str):
+                                nova.data_type = 's'
                             nova.font = copy(celula.font)
                             nova.fill = copy(celula.fill)
                             nova.border = copy(celula.border)
@@ -451,6 +564,7 @@ def gerar_excel_mapa_comparativo(caminho, codigo, ano, itens, dados):
                     destino.page_setup = copy(original.page_setup)
                     destino.sheet_properties = copy(original.sheet_properties)
                     destino.print_area = original.print_area
+                    destino.freeze_panes = original.freeze_panes
                 origem.close()
         wb.save(caminho)
         return
@@ -471,9 +585,14 @@ def gerar_excel_mapa_comparativo(caminho, codigo, ano, itens, dados):
         ws.merge_cells(start_row=8, start_column=c, end_row=8, end_column=c+1)
         ws.cell(8, c, f'{(c-2)//3+1}º Colocado / Unitário / Total')
         ws.cell(8, c+2, 'Qtd./Und./Marca')
-    ws['K8'], ws['L8'], ws['M8'] = *titulos, 'MÉDIA'
+    ws['K8'], ws['L8'], ws['M8'] = titulos[0], 'Art. 88, II / Cesta', 'MÉDIA'
     fontes = wb.create_sheet("Valores classificados")
-    fontes.append(["Item", "Fornecedor", "Unitário"])
+    fontes.append(["Item", "Fornecedor / Fonte", "Unitário", "Tipo",
+                   "Participa da cesta?", "Parcela da cesta (fórmula)"])
+    fontes.freeze_panes = "C2"
+    for coluna, largura in (("A", 12), ("B", 65), ("C", 16), ("D", 16),
+                            ("E", 22), ("F", 28)):
+        fontes.column_dimensions[coluna].width = largura
     linha_fonte = 2
     for indice, item in enumerate(itens):
         r = 9 + indice * 4
@@ -500,17 +619,35 @@ def gerar_excel_mapa_comparativo(caminho, codigo, ano, itens, dados):
         ws.cell(r+3, 4, item['saldo'])
         ws.merge_cells(start_row=r+3, start_column=5, end_row=r+3, end_column=10)
         ws.cell(r+3, 5, item['descricao'])
-        for j in range(2):
-            ws.merge_cells(start_row=r, start_column=11+j, end_row=r+2, end_column=11+j)
-            ws.cell(r, 11+j, valores_pesquisa(item)[j])
+        for coluna in (11, 12):
+            ws.merge_cells(start_row=r, start_column=coluna, end_row=r+2, end_column=coluna)
+        ws.cell(r, 11, valores_pesquisa(item)[0])
+        publicos = precos_publicos_item(item)
+        inclui = propostas_na_cesta(item)
+        resumo = f"{len(publicos)} preço(s) público(s)"
+        if not inclui:
+            resumo += "\nPropostas na cesta: NÃO"
+        ws.cell(r, 12, resumo)
         inicio = linha_fonte
-        # Inclui todos os fornecedores válidos, não apenas os três exibidos.
-        for proposta in item['propostas']:
-            fontes.append([str(item['numero_item']), proposta['fornecedor'], proposta['unitario']])
+
+        def registrar(nome, unitario, tipo, participa):
+            nonlocal linha_fonte
+            fontes.append([str(item["numero_item"]), nome, unitario, tipo,
+                           "Sim" if participa else "Não",
+                           f'=IF(E{linha_fonte}="Sim",C{linha_fonte},"")'])
+            fontes.cell(linha_fonte, 2).data_type = "s"
+            for coluna in (3, 6):
+                fontes.cell(linha_fonte, coluna).number_format = '#,##0.00##'
             linha_fonte += 1
-        argumentos = [f'K{r}', f'L{r}']
+
+        for proposta in item["propostas"]:
+            registrar(proposta["fornecedor"], proposta["unitario"], "Proposta", inclui)
+        for i, registro in enumerate(publicos, 1):
+            registrar(f"Preço Público {i} — {registro['descricao']}",
+                      registro["unitario"], "Preço público", True)
+        argumentos = [f'K{r}']
         if linha_fonte > inicio:
-            argumentos.insert(0, f"'Valores classificados'!C{inicio}:C{linha_fonte-1}")
+            argumentos.insert(0, f"'Valores classificados'!F{inicio}:F{linha_fonte-1}")
         args = ','.join(argumentos)
         ws.cell(r, 13, f'=IF(COUNT({args})=0,"",AVERAGE({args}))')
         ws.cell(r+1, 13, 'MEDIANA')
@@ -578,7 +715,7 @@ def gerar_excel_mapa_comparativo(caminho, codigo, ano, itens, dados):
 TEXTO_OBSERVACAO_PADRAO = (
     "A cotação foi finalizada com menos de três propostas para o(s) item(ns) {itens}, uma vez "
     "que, realizada a pesquisa de mercado, não foram apresentadas outras propostas, e conforme "
-    "pesquisas realizadas no Painel de Preços Federal, Mapa de Preços do DF o preço apresentado "
+    "pesquisas de preços registradas, o preço apresentado "
     "encontra-se em consonância com a realidade de mercado atual e dentro do limite estabelecido "
     "na tabela CMED.\n\n"
     "Foram apresentadas notas fiscais emitidas para outros contratantes, comprovando previamente "
@@ -771,7 +908,8 @@ def gerar_pdf_mapa_comparativo(caminho_pdf, codigo_cotacao, ano, mapa_itens, obj
         Paragraph("3º Colocado /<br/>Unitário / Total", estilo_cab_tabela), "",
         Paragraph("Qtd./Und./<br/>Marca", estilo_cab_tabela),
     ]]
-    linhas[0] += [Paragraph(escape(titulo), estilo_cab_tabela) for titulo in titulos_pesquisa]
+    linhas[0] += [Paragraph(escape(titulos_pesquisa[0]), estilo_cab_tabela),
+                  Paragraph("Art. 88, II / Cesta", estilo_cab_tabela)]
     linhas[0].append(Paragraph("MÉDIA", estilo_cab_tabela))
     estilos_extra = [
         ("SPAN", (1, 0), (2, 0)), ("SPAN", (4, 0), (5, 0)), ("SPAN", (7, 0), (8, 0)),
@@ -807,9 +945,13 @@ def gerar_pdf_mapa_comparativo(caminho_pdf, codigo_cotacao, ano, mapa_itens, obj
                 else:
                     texto_vazio = texto_status_item(item) or ("DESERTO" if not item["propostas"] else "PROPOSTA NÃO APRESENTADA")
                 linha1 += [Paragraph(texto_vazio, estilo_cel_bold), "", ""]
-        pesquisas = valores_pesquisa(item)
         ref = item.get("referencias", {})
-        linha1 += [Paragraph(formatar_pesquisa(v), estilo_cel_normal) for v in pesquisas]
+        qtd = len(precos_publicos_item(item))
+        resumo_publicos = f"{qtd} preço(s) público(s)"
+        if not propostas_na_cesta(item):
+            resumo_publicos += "<br/>Propostas na cesta: NÃO"
+        linha1 += [Paragraph(formatar_pesquisa(valores_pesquisa(item)[0]), estilo_cel_normal),
+                   Paragraph(resumo_publicos, estilo_cel_normal)]
         linha1.append(Paragraph(formatar_pesquisa(ref.get("media")), estilo_cel_normal))
         estilos_extra += [("SPAN", (10, linha_idx), (10, linha_idx+2)),
                           ("SPAN", (11, linha_idx), (11, linha_idx+2))]
@@ -895,7 +1037,27 @@ def gerar_pdf_mapa_comparativo(caminho_pdf, codigo_cotacao, ano, mapa_itens, obj
     story.append(tabela)
     story.append(Spacer(1, 10))
 
-    story.append(Paragraph(escape(texto_pesquisa).replace("\n", "<br/>"), estilo_pesquisa))
+    if any(precos_publicos_item(it) or not propostas_na_cesta(it) for it in mapa_itens):
+        story.append(Paragraph("CESTA DE PREÇOS — DETALHAMENTO POR ITEM", estilo_mapa_titulo))
+        story.append(Spacer(1, 4))
+        for item in mapa_itens:
+            publicos = precos_publicos_item(item)
+            if not publicos and propostas_na_cesta(item):
+                continue
+            numero = formatar_numero_inteiro(item["numero_item"])
+            story.append(Paragraph(f"Item {escape(str(numero))} — Art. 88, II", estilo_desc))
+            for i, registro in enumerate(publicos, 1):
+                descricao = escape(registro["descricao"])
+                preco = escape(texto_unitario_edicao(registro["unitario"]))
+                story.append(Paragraph(f"Preço Público {i} — {descricao}: R$ {preco}",
+                                       estilo_pesquisa))
+            if not propostas_na_cesta(item):
+                story.append(Paragraph(escape(PERGUNTA_CESTA + " " + AVISO_CESTA_SEM_PROPOSTAS),
+                                       estilo_pesquisa))
+            story.append(Spacer(1, 5))
+        story.append(Spacer(1, 5))
+
+    story.append(Paragraph(escape(texto_pesquisa).replace("\\n", "<br/>"), estilo_pesquisa))
     story.append(Spacer(1, 6))
 
     grupos_vencedores = montar_declaracao_vencedores(mapa_itens)
@@ -1520,9 +1682,12 @@ class AdjudicacaoOrdemMixin:
             decisao = decisoes.get(str(item["numero_item"]), {})
             item["propostas_originais"] = list(item["propostas"])
             for campo in ("pesquisas", "precos_retirados", "observacaoitem", "cancelado", "status_item",
-                          "titulos_pesquisa", "justificativas_retirada", "retiradas_pendentes"):
+                          "titulos_pesquisa", "justificativas_retirada", "retiradas_pendentes",
+                          "precos_publicos", "propostas_na_cesta"):
                 if campo in decisao:
                     item[campo] = decisao[campo]
+            item["precos_publicos"] = precos_publicos_item(item)
+            item["propostas_na_cesta"] = propostas_na_cesta(item)
             aplicar_retiradas(item, decisao.get("fornecedores_retirados", []))
             item["vencedor_idx"] = decisao.get("vencedor_idx", item["vencedor_idx"])
 
@@ -1611,18 +1776,29 @@ class AdjudicacaoOrdemMixin:
         janela.grab_set()
         rodape = ctk.CTkFrame(janela)
         rodape.pack(side="bottom", fill="x", padx=16, pady=12)
-        aviso = ("Os dados da pesquisa mudaram desde a última versão. O texto salvo foi preservado; "
-                 "use ATUALIZAR COM DADOS ATUAIS para reconstruí-lo e substituir as edições anteriores."
-                 if salvo and salvo.get("base") != texto_auto else
-                 "Revise o texto antes de gerar o PDF. SALVAR TEXTO guarda as edições e atualiza o PDF do relatório.")
+        dados_mudaram = bool(salvo and salvo.get("base") != texto_auto)
+        aviso = (
+            "Os dados mudaram. A seção automática de análise por item foi atualizada; "
+            "as demais seções editadas foram mantidas. Use ATUALIZAR COM DADOS ATUAIS "
+            "para reconstruir todo o texto."
+            if dados_mudaram else
+            "Revise o texto antes de gerar o PDF. SALVAR TEXTO guarda as edições e atualiza o PDF do relatório."
+        )
         ctk.CTkLabel(janela, text=aviso, font=("Segoe UI", 18), wraplength=1150,
                      justify="left").pack(fill="x", padx=16, pady=12)
         texto = ctk.CTkTextbox(janela, font=("Segoe UI", 18), wrap="word")
         texto.pack(fill="both", expand=True, padx=16, pady=8)
-        texto.insert("1.0", salvo.get("texto", texto_auto))
+        texto_inicial = salvo.get("texto", texto_auto)
+        if dados_mudaram or not avisos_cesta_presentes(texto_inicial, texto_auto):
+            texto_inicial = sincronizar_analise_cesta(texto_inicial, texto_auto)
+        texto.insert("1.0", texto_inicial)
         resultado = []
         def salvar(gerar_pdf=True):
             conteudo = texto.get("1.0", "end-1c")
+            if conteudo.strip() and not avisos_cesta_presentes(conteudo, texto_auto):
+                conteudo = sincronizar_analise_cesta(conteudo, texto_auto)
+                texto.delete("1.0", "end")
+                texto.insert("1.0", conteudo)
             if not conteudo.strip():
                 messagebox.showwarning("Relatório vazio", "Preencha o texto do relatório.", parent=janela)
                 return False
@@ -1640,7 +1816,7 @@ class AdjudicacaoOrdemMixin:
             except Exception as erro:
                 messagebox.showerror("Erro ao salvar relatório", str(erro), parent=janela)
                 return False
-        base = [salvo.get("base", texto_auto)]
+        base = [texto_auto]
         def atualizar():
             if messagebox.askyesno("Atualizar relatório", "Substituir o texto editado pelo texto gerado com os dados atuais?", parent=janela):
                 texto.delete("1.0", "end")
@@ -1736,9 +1912,11 @@ class AdjudicacaoOrdemMixin:
         propostas = item.get("propostas_originais") or item["propostas"]
         for p in propostas:
             adicionar(p["fornecedor"], p["unitario"],
+                      propostas_na_cesta(item) and
                       p.get("fornecedor_chave", p["fornecedor"]) in chaves_ativas)
-        for i, valor in enumerate(pesquisas):
-            adicionar(f"Pesquisa {i+1} — {titulos[i]}", valor, valor is not None)
+        item_fontes = dict(item, pesquisas=pesquisas, titulos_pesquisa=titulos)
+        for titulo, valor in fontes_pesquisa_item(item_fontes):
+            adicionar(titulo, valor, valor is not None)
         escolhido = item.get("vencedor_idx") or 0
         if item["propostas"]:
             chave = item["propostas"][min(escolhido, len(item["propostas"])-1)].get("fornecedor_chave",
@@ -1827,7 +2005,7 @@ class AdjudicacaoOrdemMixin:
             campo.delete(0, "end")
             campo.insert(0, formatar_pesquisa(valor))
 
-        for i, default in enumerate(TITULOS_PESQUISA_PADRAO):
+        for i, default in enumerate(TITULOS_PESQUISA_PADRAO[:1]):
             bloco = ctk.CTkFrame(cabecalho, fg_color="transparent")
             bloco.pack(side="left", fill="x", expand=True, padx=(6, 40) if i == 0 else (6, 6), pady=8)
             ctk.CTkLabel(bloco, text=f"PESQUISA DE PREÇOS {i+1} —", font=("Segoe UI", 14, "bold")).pack(side="left", padx=(0, 4))
@@ -1840,6 +2018,12 @@ class AdjudicacaoOrdemMixin:
             valor.pack(side="left", padx=(4, 0))
             valor.bind("<FocusOut>", lambda event, campo=valor: formatar_unitario(campo))
             entradas.append(valor)
+        botao_publicos = ctk.CTkButton(
+            cabecalho, text="Art. 88, II — Preços públicos",
+            font=("Segoe UI", 15, "bold"), height=38,
+            command=lambda: abrir_precos_publicos(),
+        )
+        botao_publicos.pack(side="left", padx=8, pady=8)
         corpo = ctk.CTkScrollableFrame(janela)
         corpo.pack(fill="both", expand=True, padx=20)
         rodape = ctk.CTkFrame(janela, border_width=2, border_color=COR_DESTAQUE)
@@ -1858,19 +2042,128 @@ class AdjudicacaoOrdemMixin:
             return ativos[estado["indice"]]
 
         def nomes():
-            return [e.get().strip() or default for e, default in zip(titulos, TITULOS_PESQUISA_PADRAO)]
+            return [titulos[0].get().strip() or TITULOS_PESQUISA_PADRAO[0],
+                    TITULOS_PESQUISA_PADRAO[1]]
 
         def ler():
             try:
-                return [numero_pesquisa(e.get()) for e in entradas]
+                return [numero_pesquisa(entradas[0].get()), None]
             except ValueError:
                 messagebox.showerror("Preço inválido", "Use valores positivos, como 1.234,56, ou deixe vazio.", parent=janela)
                 return None
 
+
+        def abrir_precos_publicos():
+            if ler() is None:
+                return
+            item = atuais()
+            filha = ctk.CTkToplevel(janela)
+            filha.title(f"Art. 88, II — Pesquisa de preços — Item {item['numero_item']}")
+            filha.geometry("780x480")
+            filha.minsize(650, 360)
+            filha.transient(janela)
+            centralizar_janela(filha)
+            filha.grab_set()
+            ctk.CTkLabel(filha, text="Art. 88, II — Preços públicos",
+                         font=destaque).pack(anchor="w", padx=16, pady=(12, 2))
+            ctk.CTkLabel(
+                filha, text="Informe a descrição da fonte e o valor unitário de cada registro.",
+                font=("Segoe UI", 14)
+            ).pack(anchor="w", padx=16, pady=(0, 6))
+            acoes = ctk.CTkFrame(filha, fg_color="transparent")
+            acoes.pack(side="bottom", fill="x", padx=12, pady=12)
+            grade = ctk.CTkScrollableFrame(filha)
+            grade.pack(fill="both", expand=True, padx=12, pady=6)
+            grade.grid_columnconfigure(1, weight=1)
+            for coluna, titulo in enumerate(("IDENTIFICAÇÃO", "DESCRIÇÃO", "UNITÁRIO")):
+                ctk.CTkLabel(grade, text=titulo, font=("Segoe UI", 13, "bold")).grid(
+                    row=0, column=coluna, padx=6, pady=6, sticky="w"
+                )
+            linhas = []
+
+            def fechar_subtela():
+                filha.destroy()
+                janela.grab_set()
+
+            def alinhar():
+                for i, widgets in enumerate(linhas, 1):
+                    widgets[0].configure(text=f"Preço Público {i}")
+                    for coluna, widget in enumerate(widgets):
+                        widget.grid(row=i, column=coluna, padx=6, pady=4, sticky="ew")
+
+            def excluir(widgets):
+                linhas.remove(widgets)
+                for widget in widgets:
+                    widget.destroy()
+                alinhar()
+
+            def incluir(registro=None):
+                rotulo = ctk.CTkLabel(grade, font=("Segoe UI", 14), anchor="w")
+                descricao = ctk.CTkEntry(grade, font=("Segoe UI", 14))
+                unitario = ctk.CTkEntry(grade, font=("Segoe UI", 14), width=115)
+                botao = ctk.CTkButton(grade, text="EXCLUIR", width=78,
+                                      command=lambda: excluir(widgets))
+                widgets = (rotulo, descricao, unitario, botao)
+                descricao.insert(0, registro["descricao"] if registro else "PNCP")
+                if registro:
+                    unitario.insert(0, texto_unitario_edicao(registro["unitario"]))
+                linhas.append(widgets)
+                alinhar()
+                if registro is None:
+                    unitario.focus_set()
+
+            def gravar_subtela():
+                registros = []
+                for i, (_, descricao, unitario, _) in enumerate(linhas, 1):
+                    try:
+                        valor = numero_pesquisa(unitario.get())
+                    except ValueError:
+                        valor = None
+                    if valor is None:
+                        messagebox.showwarning(
+                            "Preço inválido",
+                            f"Informe um valor unitário positivo para Preço Público {i} "
+                            "ou exclua a linha.",
+                            parent=filha,
+                        )
+                        unitario.focus_set()
+                        return
+                    registros.append(dict(descricao=descricao.get().strip() or "PNCP",
+                                          unitario=valor))
+                anteriores = item["precos_publicos"]
+                item["precos_publicos"] = registros
+                if not salvar_atual():
+                    item["precos_publicos"] = anteriores
+                    recalcular_referencias(item)
+                    return
+                fechar_subtela()
+                aplicado[0] = list(item["pesquisas"])
+                atualizar_revisao()
+
+            for registro in precos_publicos_item(item):
+                incluir(registro)
+            ctk.CTkButton(acoes, text="INCLUIR PREÇO", command=incluir).pack(side="left", padx=4)
+            ctk.CTkButton(acoes, text="SALVAR PREÇOS", command=gravar_subtela).pack(side="right", padx=4)
+            ctk.CTkButton(acoes, text="CANCELAR", command=fechar_subtela).pack(side="right", padx=4)
+            filha.protocol("WM_DELETE_WINDOW", fechar_subtela)
+
+        def alterar_participacao(valor, variavel):
+            item = atuais()
+            anterior = propostas_na_cesta(item)
+            item["propostas_na_cesta"] = valor
+            if not salvar_atual():
+                item["propostas_na_cesta"] = anterior
+                recalcular_referencias(item)
+                variavel.set("Sim" if anterior else "Não")
+                return
+            aplicado[0] = list(item["pesquisas"])
+            atualizar_revisao()
+
         def abrir_simulacao():
             precos = ler()
             if precos is not None:
-                item_simulado = dict(atuais(), vencedor_idx=vencedor.get())
+                item_simulado = dict(atuais(), vencedor_idx=vencedor.get(),
+                                     pesquisas=precos, titulos_pesquisa=nomes())
                 self._abrir_simulador_referencia(janela, item_simulado, precos, nomes())
 
         def selecionar_status(status):
@@ -1927,6 +2220,9 @@ class AdjudicacaoOrdemMixin:
 
         def atualizar_revisao():
             item = atuais()
+            botao_publicos.configure(
+                text=f"Art. 88, II — Preços públicos ({len(precos_publicos_item(item))})"
+            )
             status_texto = texto_status_item(item)
             if status_texto:
                 vencedor.set(-1)
@@ -1982,7 +2278,22 @@ class AdjudicacaoOrdemMixin:
             for widget in rodape.winfo_children():
                 widget.destroy()
             ctk.CTkLabel(rodape, text="CLASSIFICAÇÃO ATUAL - selecione a empresa vencedora deste item ou marque RETIRAR VALOR caso a proposta enviada não atenda ao descritivo do Termo de Referência, ou conforme Parecer Técnico", font=destaque, wraplength=1400, justify="left").pack(anchor="w", padx=12, pady=8)
-            classificacao = ctk.CTkScrollableFrame(rodape, height=180)
+            opcoes_cesta = ctk.CTkFrame(rodape, fg_color="transparent")
+            opcoes_cesta.pack(fill="x", padx=12, pady=(0, 5))
+            ctk.CTkLabel(opcoes_cesta, text=PERGUNTA_CESTA,
+                         font=("Segoe UI", 15, "bold")).pack(side="left", padx=(0, 12))
+            escolha_cesta = tk.StringVar(master=opcoes_cesta,
+                                        value="Sim" if propostas_na_cesta(item) else "Não")
+            for rotulo, incluir in (("Sim", True), ("Não", False)):
+                ctk.CTkRadioButton(
+                    opcoes_cesta, text=rotulo, variable=escolha_cesta, value=rotulo,
+                    width=58, font=("Segoe UI", 14),
+                    command=lambda valor=incluir, var=escolha_cesta: alterar_participacao(valor, var),
+                ).pack(side="left", padx=(0, 5))
+            if not propostas_na_cesta(item):
+                ctk.CTkLabel(opcoes_cesta, text="Fora dos cálculos; classificação mantida.",
+                             font=("Segoe UI", 13)).pack(side="left", padx=8)
+            classificacao = ctk.CTkScrollableFrame(rodape, height=150)
             classificacao.pack(fill="x", padx=10, pady=(0, 8))
             for pos, proposta in enumerate(item["propostas"]):
                 nome, _ = extrair_nome_codigo_fornecedor(proposta["fornecedor"])
@@ -2057,7 +2368,9 @@ class AdjudicacaoOrdemMixin:
             for widget in corpo.winfo_children():
                 widget.destroy()
             selecoes.clear()
-            item["pesquisas"] = valores_pesquisa(item)
+            item["precos_publicos"] = precos_publicos_item(item)
+            item["pesquisas"] = [valores_pesquisa(item)[0], None]
+            item["propostas_na_cesta"] = propostas_na_cesta(item)
             recalcular_referencias(item)
             vencedor.set(-1 if texto_status_item(item) else (item.get("vencedor_idx") or 0))
             for campo, texto in zip(titulos, item.get("titulos_pesquisa") or nomes()):
@@ -2080,7 +2393,8 @@ class AdjudicacaoOrdemMixin:
 
         campos_pesquisa = ("pesquisas", "titulos_pesquisa", "observacaoitem", "vencedor_idx", "status_item",
                            "fornecedores_retirados", "precos_retirados", "referencias",
-                           "justificativas_retirada", "retiradas_pendentes")
+                           "justificativas_retirada", "retiradas_pendentes",
+                           "precos_publicos", "propostas_na_cesta")
 
         def salvar_atual():
             precos = ler()
@@ -2104,6 +2418,7 @@ class AdjudicacaoOrdemMixin:
             item = atuais()
             item["propostas"] = list(item["propostas_originais"])
             item.update(pesquisas=[None, None], titulos_pesquisa=list(TITULOS_PESQUISA_PADRAO),
+                        precos_publicos=[], propostas_na_cesta=True,
                         observacaoitem="", status_item="", vencedor_idx=0 if item["propostas"] else None,
                         fornecedores_retirados=[], precos_retirados=[],
                         justificativas_retirada={}, retiradas_pendentes=[])
@@ -2322,7 +2637,9 @@ class AdjudicacaoOrdemMixin:
                 "fornecedores_retirados": item.get("fornecedores_retirados", []),
                 "precos_retirados": item.get("precos_retirados", []),
                 "observacaoitem": item.get("observacaoitem", ""),
-                "pesquisas": valores_pesquisa(item),
+                "pesquisas": [valores_pesquisa(item)[0], None],
+                "precos_publicos": precos_publicos_item(item),
+                "propostas_na_cesta": propostas_na_cesta(item),
                 "titulos_pesquisa": item.get("titulos_pesquisa", list(TITULOS_PESQUISA_PADRAO)),
                 "justificativas_retirada": item.get("justificativas_retirada", {}),
                 "retiradas_pendentes": item.get("retiradas_pendentes", []),
