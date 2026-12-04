@@ -365,6 +365,81 @@ def gerar_pdf_ranking(caminho_pdf, codigo_cotacao, ano, ranking):
 
 
 # ----------------------------------------------------------------------
+def gerar_pdf_ranking_sis(caminho_pdf, codigo_cotacao, ano, ranking):
+    """Gera o PDF 'MAPA COMPARATIVO PRÉVIO PARA O SIS', agrupado por
+    fornecedor (todos os participantes) em ordem alfabética, sem indicação
+    de colocação no título. Cada bloco traz a tabela com cabeçalho
+    ITEM/CÓDIGO/QTD/UNITÁRIO/TOTAL/PRAZO/MARCA e valores alinhados."""
+    doc = SimpleDocTemplate(caminho_pdf, pagesize=A4,
+                             topMargin=1.2 * cm, bottomMargin=1.2 * cm,
+                             leftMargin=1.2 * cm, rightMargin=1.2 * cm)
+    styles = getSampleStyleSheet()
+    titulo_estilo = ParagraphStyle("TituloSis", parent=styles["Title"], fontSize=14)
+    forn_estilo = ParagraphStyle("FornSis", parent=styles["Normal"],
+                                 fontName="Helvetica-Bold", fontSize=11,
+                                 leading=14, spaceBefore=10, spaceAfter=4)
+    story = [
+        Paragraph(f"MAPA COMPARATIVO PRÉVIO PARA O SIS — Cotação {codigo_cotacao}/{ano}",
+                  titulo_estilo),
+        Spacer(1, 10),
+    ]
+
+    fornecedores_itens = {}
+    ordem_fornecedores = []
+    for codigo, info in ranking:
+        for p in info.get("propostas", []):
+            fornecedor = p.get("fornecedor", "")
+            if not fornecedor:
+                continue
+            if fornecedor not in fornecedores_itens:
+                fornecedores_itens[fornecedor] = []
+                ordem_fornecedores.append(fornecedor)
+            fornecedores_itens[fornecedor].append((codigo, p))
+
+    ordem_fornecedores.sort(key=normalizar_texto)
+    if not ordem_fornecedores:
+        story.append(Paragraph("Nenhuma proposta classificada.", styles["Normal"]))
+        doc.build(story)
+        return
+
+    larguras = [1.3 * cm, 2.4 * cm, 2.6 * cm, 2.8 * cm, 2.8 * cm, 2.0 * cm, 3.1 * cm]
+    cabecalho = ["ITEM", "CÓDIGO", "QTD", "UNITÁRIO", "TOTAL", "PRAZO", "MARCA"]
+
+    for fornecedor in ordem_fornecedores:
+        story.append(Paragraph(escape(fornecedor), forn_estilo))
+        dados = [cabecalho[:]]
+        for sequencia, (codigo, p) in enumerate(fornecedores_itens[fornecedor], start=1):
+            prazo_txt = f'{p["prazo"]} dias' if p.get("prazo") else "—"
+            marca_txt = str(p.get("marca") or "—")
+            dados.append([
+                str(sequencia),
+                escape(str(codigo)),
+                formatar_quantidade_proposta(p.get("quantidade")),
+                formatar_unitario_proposta(p.get("unitario")),
+                formatar_total_proposta(p.get("total")),
+                prazo_txt,
+                escape(marca_txt),
+            ])
+        tabela = Table(dados, repeatRows=1, colWidths=larguras)
+        tabela.setStyle(TableStyle([
+            ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#2f2f2f")),
+            ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
+            ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
+            ("FONTSIZE", (0, 0), (-1, 0), 9),
+            ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+            ("FONTSIZE", (0, 1), (-1, -1), 9),
+            ("ALIGN", (0, 0), (-1, -1), "CENTER"),
+            ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
+            ("TOPPADDING", (0, 0), (-1, -1), 3),
+            ("BOTTOMPADDING", (0, 0), (-1, -1), 3),
+            ("LEFTPADDING", (0, 0), (-1, -1), 5),
+            ("RIGHTPADDING", (0, 0), (-1, -1), 5),
+        ]))
+        story.append(tabela)
+        story.append(Spacer(1, 6))
+
+    doc.build(story)
+
 # MIXIN — métodos de ação ligados aos botões do 2º Passo
 # ----------------------------------------------------------------------
 class MapaMixin:
@@ -1206,6 +1281,26 @@ class MapaMixin:
             gerar_pdf_ranking(caminho_pdf, self._codigo_cotacao_atual, self._ano_atual_wizard, ranking)
         except Exception as e:
             messagebox.showerror("Erro ao gerar PDF", str(e))
+            return
+
+        caminho_pdf_sis = os.path.join(
+            self._pasta_cotacao_atual,
+            f"MAPA COMPARATIVO PRÉVIO PARA O SIS {self._codigo_cotacao_atual}.pdf")
+        try:
+            gerar_pdf_ranking_sis(caminho_pdf_sis, self._codigo_cotacao_atual,
+                                  self._ano_atual_wizard, ranking)
+        except Exception as e:
+            messagebox.showerror("Erro ao gerar PDF (SIS)", str(e))
+            return
+
+        caminho_pdf_sis = os.path.join(
+            self._pasta_cotacao_atual,
+            f"MAPA COMPARATIVO PRÉVIO PARA O SIS {self._codigo_cotacao_atual}.pdf")
+        try:
+            gerar_pdf_ranking_sis(caminho_pdf_sis, self._codigo_cotacao_atual,
+                                  self._ano_atual_wizard, ranking)
+        except Exception as e:
+            messagebox.showerror("Erro ao gerar PDF (SIS)", str(e))
             return
 
         self._mostrar_relacao_menor_preco(ranking, caminho_pdf)
