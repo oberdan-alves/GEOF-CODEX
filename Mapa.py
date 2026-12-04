@@ -195,26 +195,64 @@ def listar_arquivos_propostas(pasta_propostas, codigo_cotacao):
 # ----------------------------------------------------------------------
 # SALDOS DISPONÍVEIS (aba BD) - usados no cadastro de propostas
 # ----------------------------------------------------------------------
+# MAPA_COMPARATIVO_SALDO_BD_V1
+def normalizar_codigo_saldo_bd(codigo):
+    """Iguala a representação inteira do Excel sem remover zeros à esquerda."""
+    import re
+
+    chave = normalizar_texto(codigo)
+    inteiro_excel = re.fullmatch(r"([0-9]+)\.0+", chave)
+    return inteiro_excel.group(1) if inteiro_excel else chave
+
+
+def _converter_saldo_bd(valor):
+    """Lê números do Excel e valores monetários textuais em português brasileiro."""
+    from math import isfinite
+    import re
+
+    if valor is None or isinstance(valor, bool):
+        return None
+    if isinstance(valor, str):
+        texto = re.sub(r"\s+", "", valor.strip().upper())
+        agrupado_com_moeda = "R$" in texto
+        texto = texto.replace("R$", "", 1)
+        if "," in texto:
+            if not re.fullmatch(r"[+-]?(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+),[0-9]+", texto):
+                return None
+            texto = texto.replace(".", "").replace(",", ".")
+        elif agrupado_com_moeda and re.fullmatch(r"[+-]?[0-9]{1,3}(?:\.[0-9]{3})+", texto):
+            texto = texto.replace(".", "")
+        valor = texto
+    try:
+        saldo = float(valor)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return saldo if isfinite(saldo) else None
+
+
 def carregar_saldos_bd(caminho_arquivo):
-    """Lê a aba 'BD': coluna A = CÓDIGO, coluna C = valor disponível (saldo).
-    Devolve um dict {codigo_normalizado: saldo (float ou None)}."""
+    """Lê código na coluna A e saldo na coluna C da aba BD, sem gravar a planilha."""
     wb = load_workbook(caminho_arquivo, data_only=True, read_only=True)
-    if "BD" not in wb.sheetnames:
-        raise ValueError("A aba 'BD' não foi encontrada na planilha.")
-    ws = wb["BD"]
-    saldos = {}
-    for row in ws.iter_rows(min_row=2, max_col=3, values_only=True):
-        codigo = row[0]
-        saldo = row[2] if len(row) > 2 else None
-        if codigo is None or str(codigo).strip() == "":
-            continue
-        chave = normalizar_texto(codigo)
-        try:
-            saldos[chave] = float(saldo) if saldo is not None else None
-        except (TypeError, ValueError):
-            saldos[chave] = None
-    wb.close()
-    return saldos
+    try:
+        if "BD" not in wb.sheetnames:
+            raise ValueError("A aba 'BD' não foi encontrada na planilha.")
+        saldos = {}
+        ambiguos = set()
+        for codigo, _, valor in wb["BD"].iter_rows(min_row=2, max_col=3, values_only=True):
+            chave = normalizar_codigo_saldo_bd(codigo)
+            if not chave or chave in ambiguos:
+                continue
+            saldo = _converter_saldo_bd(valor)
+            anterior = saldos.get(chave)
+            if anterior is None:
+                saldos[chave] = saldo
+            elif saldo is not None and anterior != saldo:
+                # Não escolhe arbitrariamente entre dois saldos do mesmo código.
+                saldos[chave] = None
+                ambiguos.add(chave)
+        return saldos
+    finally:
+        wb.close()
 
 
 # ----------------------------------------------------------------------
@@ -601,6 +639,7 @@ class MapaMixin:
         self._codigo_cotacao_atual = codigo_cotacao
         self._ano_atual_wizard = ano
 
+        self.saldos_bd_atual = {}
         try:
             self.saldos_bd_atual = carregar_saldos_bd(self._obter_caminho_arquivo())
         except Exception as e:
@@ -918,7 +957,7 @@ class MapaMixin:
         total = calcular_total_proposta(quantidade, unitario)
         reg["label_total"].configure(text=formatar_total_proposta(total))
 
-        saldo = self.saldos_bd_atual.get(normalizar_texto(reg["codigo"]))
+        saldo = self.saldos_bd_atual.get(normalizar_codigo_saldo_bd(reg["codigo"]))
         excedido = saldo is not None and total > saldo and total > 0
         reg["excedido"] = excedido
         if excedido:
