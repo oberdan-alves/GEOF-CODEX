@@ -246,8 +246,45 @@ def propostas_para_calculo(item):
 
 
 def valores_cesta(item):
+    # ADJUDICACAO_ART88II_RETIRAR_VALOR_V1 — preço público retirado não entra no cálculo.
+    gdf = valores_pesquisa(item)[0]
     return ([p["unitario"] for p in propostas_para_calculo(item)]
-            + [valor for _, valor in fontes_pesquisa_item(item) if valor is not None])
+            + ([gdf] if gdf is not None else [])
+            + [r["unitario"] for r in precos_publicos_item(item)
+               if r.get("unitario") is not None and not r.get("retirado")])
+
+
+MOTIVOS_RETIRADA_PUBLICO = {"superior": "PREÇOS ACIMA DE 50%", "inferior": "PREÇOS ABAIXO DE 50%"}
+
+
+def conjunto_valores_captados(item):
+    """Registra todos os valores captados, em ordem crescente, para relatórios futuros."""
+    na_cesta = propostas_na_cesta(item)
+    registros = [dict(origem="FORNECEDOR", descricao=p["fornecedor"],
+                      unitario=p["unitario"], participa=na_cesta)
+                 for p in item.get("propostas", [])]
+    gdf = valores_pesquisa(item)[0]
+    if gdf is not None:
+        titulos = item.get("titulos_pesquisa") or []
+        registros.append(dict(
+            origem="PREÇO PÚBLICO 1 — MAPA DE PREÇOS GDF (ART. 88, I)",
+            descricao=(titulos[0] if titulos else None) or TITULOS_PESQUISA_PADRAO[0],
+            unitario=gdf, participa=True))
+    for i, r in enumerate(precos_publicos_item(item), 1):
+        if r.get("unitario") is None:
+            continue
+        registro = dict(origem="PREÇO PÚBLICO 2 — ART. 88, II",
+                        descricao=f"Preço Público {i} — {r.get('descricao') or 'PNCP'}",
+                        unitario=r["unitario"], participa=not r.get("retirado"))
+        if r.get("retirado"):
+            registro["motivo_retirada"] = MOTIVOS_RETIRADA_PUBLICO.get(
+                r.get("motivo_retirada"), r.get("motivo_retirada") or "")
+        registros.append(registro)
+    registros.sort(key=lambda r: r["unitario"])
+    valores = valores_cesta(item)
+    return dict(mediana=median(valores) if valores else None,
+                valores_ordenados=[r["unitario"] for r in registros],
+                registros=registros)
 
 
 def texto_unitario_edicao(valor):
@@ -499,6 +536,7 @@ def recalcular_referencias(item):
     item["referencias"] = dict(media=media, mediana=mediana, minimo=referencia,
                                superior=referencia * 1.5 if valores else None,
                                inferior=referencia * 0.5 if valores else None)
+    item["conjunto_valores_captados"] = conjunto_valores_captados(item)
 
 
 # ADJUDICACAO_REFERENCIA_PUBLICA_RELATORIOS_V2
@@ -766,7 +804,7 @@ def gerar_excel_mapa_comparativo(caminho, codigo, ano, itens, dados):
             registrar(proposta["fornecedor"], proposta["unitario"], "Proposta", inclui)
         for i, registro in enumerate(publicos, 1):
             registrar(f"Preço Público {i} — {registro['descricao']}",
-                      registro["unitario"], "Preço público", True)
+                      registro["unitario"], "Preço público", not registro.get("retirado"))
         # A memória de cálculo permanece na aba que já contém as fontes.
         linha_ref = indice + 2
         fontes.cell(linha_ref, 7, str(item["numero_item"]))
@@ -2204,27 +2242,31 @@ class AdjudicacaoOrdemMixin:
             item = atuais()
             filha = ctk.CTkToplevel(janela)
             filha.title(f"Art. 88, II — Pesquisa de preços — Item {item['numero_item']}")
-            filha.geometry("780x480")
-            filha.minsize(650, 360)
+            filha.geometry("1280x640")
+            filha.minsize(1050, 480)
             filha.transient(janela)
             centralizar_janela(filha)
             filha.grab_set()
             ctk.CTkLabel(filha, text="Art. 88, II — Preços públicos",
                          font=destaque).pack(anchor="w", padx=16, pady=(12, 2))
             ctk.CTkLabel(
-                filha, text="Informe a descrição da fonte e o valor unitário de cada registro.",
-                font=("Segoe UI", 14)
+                filha, text="Informe a descrição da fonte e o valor unitário de cada registro. "
+                     "Marque RETIRAR VALOR e confirme o motivo para excluir o valor do cálculo.",
+                font=("Segoe UI", 16)
             ).pack(anchor="w", padx=16, pady=(0, 6))
             acoes = ctk.CTkFrame(filha, fg_color="transparent")
             acoes.pack(side="bottom", fill="x", padx=12, pady=12)
             grade = ctk.CTkScrollableFrame(filha)
             grade.pack(fill="both", expand=True, padx=12, pady=6)
             grade.grid_columnconfigure(1, weight=1)
-            for coluna, titulo in enumerate(("IDENTIFICAÇÃO", "DESCRIÇÃO", "UNITÁRIO")):
-                ctk.CTkLabel(grade, text=titulo, font=("Segoe UI", 13, "bold")).grid(
-                    row=0, column=coluna, padx=6, pady=6, sticky="w"
+            for coluna, titulo in enumerate(("IDENTIFICAÇÃO", "DESCRIÇÃO", "UNITÁRIO",
+                                             "RETIRAR", "MOTIVO DA RETIRADA", "")):
+                ctk.CTkLabel(grade, text=titulo, font=("Segoe UI", 15, "bold")).grid(
+                    row=0, column=coluna, padx=8, pady=8, sticky="w"
                 )
             linhas = []
+            motivos_retirada = MOTIVOS_RETIRADA_PUBLICO
+            chaves_motivo = {texto: chave for chave, texto in motivos_retirada.items()}
 
             def fechar_subtela():
                 filha.destroy()
@@ -2234,7 +2276,8 @@ class AdjudicacaoOrdemMixin:
                 for i, widgets in enumerate(linhas, 1):
                     widgets[0].configure(text=f"Preço Público {i}")
                     for coluna, widget in enumerate(widgets):
-                        widget.grid(row=i, column=coluna, padx=6, pady=4, sticky="ew")
+                        widget.grid(row=i, column=coluna, padx=8, pady=6,
+                                    sticky="w" if coluna in (3, 4) else "ew")
 
             def excluir(widgets):
                 linhas.remove(widgets)
@@ -2242,24 +2285,66 @@ class AdjudicacaoOrdemMixin:
                     widget.destroy()
                 alinhar()
 
+            def sugerir_motivo(texto):
+                """Sugere o motivo pelos limites atuais da referência do item."""
+                ref = item.get("referencias") or {}
+                try:
+                    valor = numero_pesquisa(texto)
+                except ValueError:
+                    valor = None
+                if valor is not None:
+                    if ref.get("inferior") is not None and valor < ref["inferior"]:
+                        return "inferior"
+                    if ref.get("superior") is not None and valor > ref["superior"]:
+                        return "superior"
+                    if ref.get("minimo") is not None and valor < ref["minimo"]:
+                        return "inferior"
+                return "superior"
+
             def incluir(registro=None):
-                rotulo = ctk.CTkLabel(grade, font=("Segoe UI", 14), anchor="w")
-                descricao = ctk.CTkEntry(grade, font=("Segoe UI", 14))
-                unitario = ctk.CTkEntry(grade, font=("Segoe UI", 14), width=115)
-                botao = ctk.CTkButton(grade, text="EXCLUIR", width=78,
+                rotulo = ctk.CTkLabel(grade, font=("Segoe UI", 16), anchor="w")
+                descricao = ctk.CTkEntry(grade, font=("Segoe UI", 16), height=36)
+                unitario = ctk.CTkEntry(grade, font=("Segoe UI", 16), width=130, height=36)
+                var_retirar = tk.BooleanVar(master=filha, value=bool(registro and registro.get("retirado")))
+                var_motivo = tk.StringVar(
+                    master=filha,
+                    value=motivos_retirada.get((registro or {}).get("motivo_retirada"), ""))
+                motivo = ctk.CTkSegmentedButton(
+                    grade, values=list(motivos_retirada.values()), variable=var_motivo,
+                    font=("Segoe UI", 14, "bold"), height=34,
+                    selected_color="#B22222", selected_hover_color="#8B1A1A",
+                )
+
+                def destacar():
+                    if var_retirar.get():
+                        motivo.configure(state="normal")
+                        if not var_motivo.get():
+                            var_motivo.set(motivos_retirada[sugerir_motivo(unitario.get())])
+                    else:
+                        var_motivo.set("")
+                        motivo.configure(state="disabled")
+
+                check = ctk.CTkCheckBox(grade, text="RETIRAR VALOR", variable=var_retirar,
+                                        font=("Segoe UI", 15), command=destacar)
+                botao = ctk.CTkButton(grade, text="EXCLUIR", width=95, height=36,
+                                      font=("Segoe UI", 15, "bold"),
+                                      fg_color="#B22222", hover_color="#8B1A1A",
                                       command=lambda: excluir(widgets))
-                widgets = (rotulo, descricao, unitario, botao)
+                check.var_retirar = var_retirar
+                motivo.var_motivo = var_motivo
+                widgets = (rotulo, descricao, unitario, check, motivo, botao)
                 descricao.insert(0, registro["descricao"] if registro else "PNCP")
                 if registro:
                     unitario.insert(0, texto_unitario_edicao(registro["unitario"]))
                 linhas.append(widgets)
                 alinhar()
+                destacar()
                 if registro is None:
                     unitario.focus_set()
 
             def gravar_subtela():
                 registros = []
-                for i, (_, descricao, unitario, _) in enumerate(linhas, 1):
+                for i, (_, descricao, unitario, check, motivo, _) in enumerate(linhas, 1):
                     try:
                         valor = numero_pesquisa(unitario.get())
                     except ValueError:
@@ -2273,8 +2358,15 @@ class AdjudicacaoOrdemMixin:
                         )
                         unitario.focus_set()
                         return
-                    registros.append(dict(descricao=descricao.get().strip() or "PNCP",
-                                          unitario=valor))
+                    registro = dict(descricao=descricao.get().strip() or "PNCP", unitario=valor)
+                    if check.var_retirar.get():
+                        chave_motivo = (chaves_motivo.get(motivo.var_motivo.get())
+                                        or sugerir_motivo(unitario.get()))
+                        registro.update(
+                            retirado=True, motivo_retirada=chave_motivo,
+                            justificativa=("Preço acima de 50% da referência" if chave_motivo == "superior"
+                                           else "Preço abaixo de 50% da referência"))
+                    registros.append(registro)
                 anteriores = item["precos_publicos"]
                 item["precos_publicos"] = registros
                 if not salvar_atual():
@@ -2287,9 +2379,9 @@ class AdjudicacaoOrdemMixin:
 
             for registro in precos_publicos_item(item):
                 incluir(registro)
-            ctk.CTkButton(acoes, text="INCLUIR PREÇO", command=incluir).pack(side="left", padx=4)
-            ctk.CTkButton(acoes, text="SALVAR PREÇOS", command=gravar_subtela).pack(side="right", padx=4)
-            ctk.CTkButton(acoes, text="CANCELAR", command=fechar_subtela).pack(side="right", padx=4)
+            ctk.CTkButton(acoes, text="INCLUIR PREÇO", font=("Segoe UI", 15, "bold"), height=40, command=incluir).pack(side="left", padx=4)
+            ctk.CTkButton(acoes, text="SALVAR PREÇOS", font=("Segoe UI", 15, "bold"), height=40, command=gravar_subtela).pack(side="right", padx=4)
+            ctk.CTkButton(acoes, text="CANCELAR", font=("Segoe UI", 15, "bold"), height=40, command=fechar_subtela).pack(side="right", padx=4)
             filha.protocol("WM_DELETE_WINDOW", fechar_subtela)
 
         def alterar_participacao(valor, variavel):
@@ -2604,7 +2696,7 @@ class AdjudicacaoOrdemMixin:
                            "fornecedores_retirados", "precos_retirados", "referencias",
                            "justificativas_retirada", "retiradas_pendentes",
                            "precos_publicos", "propostas_na_cesta",
-                           "referencia_publica_manual")
+                           "referencia_publica_manual", "conjunto_valores_captados")
 
         def salvar_atual():
             precos = ler()
@@ -2872,6 +2964,7 @@ class AdjudicacaoOrdemMixin:
                 "retiradas_pendentes": item.get("retiradas_pendentes", []),
                 "referencias": item.get("referencias", {}),
                 "referencia_publica_manual": item.get("referencia_publica_manual") or {},
+                "conjunto_valores_captados": conjunto_valores_captados(item),
             }
             for item in mapa_itens
         }
