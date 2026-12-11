@@ -767,6 +767,7 @@ DICAS_BOTOES_CONTROLE = {
     "SALVAR": "Salva as configurações atuais da tela. A função adicional do 3º Passo ainda está em desenvolvimento.",
     "E-mail Cotação": "Prepara o e-mail de solicitação de cotação para os fornecedores.",
     "E-mail Ordem": "Prepara o e-mail de envio da Ordem de Compra ao fornecedor.",
+    "Solicitação de Notas Fiscais": "Abre o texto padrão de solicitação de notas fiscais ao fornecedor (Lei nº 14.133/2021, art. 23, § 4º).",
     "FERIADOS": "Gerencia os feriados usados no cálculo dos prazos em dias úteis.",
 }
 
@@ -1225,6 +1226,7 @@ class _AppCotacaoBase(ctk.CTk):
                             titulo="E-mails",
                             botoes=[("E-mail Cotação", self.acao_email_cotacao),
                                     ("E-mail Ordem", self.acao_email_ordem),
+                                    ("Solicitação de Notas Fiscais", self.acao_solicitacao_notas_fiscais),
                                     ("FERIADOS", self.acao_gerenciar_feriados)])
 
     def _acionar_adjudicacao(self):
