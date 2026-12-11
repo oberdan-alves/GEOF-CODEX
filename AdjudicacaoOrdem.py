@@ -56,6 +56,9 @@ from Mapa import (carregar_fornecedores_completo, formatar_quantidade_proposta,
                   calcular_total_proposta, formatar_total_proposta)
 
 TITULOS_PESQUISA_PADRAO = ("Média¹ Mapa GDF", "Art. 88, II")
+DESCRICAO_PADRAO_PUBLICO = "ART 88, II Preços Públicos"
+COR_ACIMA_50_PUBLICO = "#FF5555"
+COR_ABAIXO_50_PUBLICO = "#FFA500"
 OPCOES_PUBLICACAO = [f"{i}ª PUBLICAÇÃO" for i in range(1, 6)]
 TEXTO_PUBLICACAO_PADRAO = "A Publicação no Diário Oficial do DF será realizada pelo SEI 00060-00308906/2026-01"
 STATUS_ITEM = {
@@ -2398,6 +2401,12 @@ class AdjudicacaoOrdemMixin:
         linha_item.pack(fill="x", padx=20, pady=(10, 6))
         contador_item = ctk.CTkLabel(linha_item, text="", font=destaque, anchor="e", width=120)
         contador_item.pack(side="right", padx=(16, 0))
+        # ADJUDICACAO_TELA_PESQUISA_CAB_V1 — COTAÇÃO, UN e QTD antes do ITEM (em amarelo)
+        info_item = ctk.CTkLabel(linha_item, text="", font=destaque, anchor="w")
+        info_item.pack(side="left", padx=(0, 8))
+        rotulo_numero_item = ctk.CTkLabel(linha_item, text="", font=destaque, anchor="w",
+                                          text_color="#FFD700")
+        rotulo_numero_item.pack(side="left", padx=(0, 8))
         titulo_item = ctk.CTkLabel(linha_item, text="", font=destaque, wraplength=0, anchor="w", width=1)
         titulo_item.pack(side="left", fill="x", expand=True)
         cabecalho = ctk.CTkFrame(janela)
@@ -2474,7 +2483,7 @@ class AdjudicacaoOrdemMixin:
                 return
             item = atuais()
             filha = ctk.CTkToplevel(janela)
-            filha.title(f"Art. 88, II — Pesquisa de preços — Item {item['numero_item']}")
+            filha.title(f"Art. 88, II — Pesquisa de preços — Item {formatar_numero_inteiro(item['numero_item'])}")
             filha.geometry("1280x640")
             filha.minsize(1050, 480)
             filha.transient(janela)
@@ -2487,6 +2496,12 @@ class AdjudicacaoOrdemMixin:
                      "Marque RETIRAR VALOR e confirme o motivo para excluir o valor do cálculo.",
                 font=("Segoe UI", 16)
             ).pack(anchor="w", padx=16, pady=(0, 6))
+            legenda = ctk.CTkFrame(filha, fg_color="transparent")
+            legenda.pack(anchor="w", padx=16, pady=(0, 4))
+            ctk.CTkLabel(legenda, text="■ PREÇO ACIMA DE 50%", text_color=COR_ACIMA_50_PUBLICO,
+                         font=("Segoe UI", 14, "bold")).pack(side="left", padx=(0, 16))
+            ctk.CTkLabel(legenda, text="■ PREÇO ABAIXO DE 50%", text_color=COR_ABAIXO_50_PUBLICO,
+                         font=("Segoe UI", 14, "bold")).pack(side="left")
             acoes = ctk.CTkFrame(filha, fg_color="transparent")
             acoes.pack(side="bottom", fill="x", padx=12, pady=12)
             grade = ctk.CTkScrollableFrame(filha)
@@ -2534,6 +2549,21 @@ class AdjudicacaoOrdemMixin:
                         return "inferior"
                 return "superior"
 
+            def classificar_unitario_publico(texto):
+                """Retorna 'superior', 'inferior' ou None pelos limites atuais do item."""
+                ref = item.get("referencias") or {}
+                try:
+                    valor = numero_pesquisa(texto)
+                except ValueError:
+                    return None
+                if valor is None:
+                    return None
+                if ref.get("superior") is not None and valor > ref["superior"]:
+                    return "superior"
+                if ref.get("inferior") is not None and valor < ref["inferior"]:
+                    return "inferior"
+                return None
+
             def incluir(registro=None):
                 rotulo = ctk.CTkLabel(grade, font=("Segoe UI", 16), anchor="w")
                 descricao = ctk.CTkEntry(grade, font=("Segoe UI", 16), height=36)
@@ -2566,9 +2596,25 @@ class AdjudicacaoOrdemMixin:
                 check.var_retirar = var_retirar
                 motivo.var_motivo = var_motivo
                 widgets = (rotulo, descricao, unitario, check, motivo, botao)
-                descricao.insert(0, registro["descricao"] if registro else "PNCP")
+                descricao.insert(0, registro["descricao"] if registro else DESCRICAO_PADRAO_PUBLICO)
                 if registro:
                     unitario.insert(0, texto_unitario_edicao(registro["unitario"]))
+                cor_texto_unit = unitario.cget("text_color")
+                cor_borda_unit = unitario.cget("border_color")
+
+                def destacar_unitario(event=None, campo=unitario,
+                                      cor_txt=cor_texto_unit, cor_brd=cor_borda_unit):
+                    situacao = classificar_unitario_publico(campo.get())
+                    if situacao == "superior":
+                        campo.configure(text_color=COR_ACIMA_50_PUBLICO, border_color=COR_ACIMA_50_PUBLICO)
+                    elif situacao == "inferior":
+                        campo.configure(text_color=COR_ABAIXO_50_PUBLICO, border_color=COR_ABAIXO_50_PUBLICO)
+                    else:
+                        campo.configure(text_color=cor_txt, border_color=cor_brd)
+
+                unitario.bind("<KeyRelease>", destacar_unitario, add="+")
+                unitario.bind("<FocusOut>", destacar_unitario, add="+")
+                destacar_unitario()
                 linhas.append(widgets)
                 alinhar()
                 destacar()
@@ -2591,7 +2637,7 @@ class AdjudicacaoOrdemMixin:
                         )
                         unitario.focus_set()
                         return
-                    registro = dict(descricao=descricao.get().strip() or "PNCP", unitario=valor)
+                    registro = dict(descricao=descricao.get().strip() or DESCRICAO_PADRAO_PUBLICO, unitario=valor)
                     if check.var_retirar.get():
                         chave_motivo = (chaves_motivo.get(motivo.var_motivo.get())
                                         or sugerir_motivo(unitario.get()))
@@ -2896,7 +2942,19 @@ class AdjudicacaoOrdemMixin:
             item = atuais()
             carregar_referencia_publica(item)
             descricao = " ".join(item["descricao"].split())
-            titulo_item.configure(text=f"ITEM {item['numero_item']} — {item['codigo']} — {descricao}")
+            quantidade_item = item.get("quantidade")
+            base_qtd = item.get("propostas_originais") or item.get("propostas") or []
+            if quantidade_item in (None, "") and base_qtd:
+                quantidade_item = base_qtd[0].get("quantidade")
+            try:
+                texto_qtd = (formatar_quantidade_proposta(quantidade_item)
+                             if quantidade_item not in (None, "") else "-")
+            except Exception:
+                texto_qtd = str(quantidade_item)
+            info_item.configure(
+                text=f"COTAÇÃO {self._codigo_cotacao_atual} — UN {item.get('un') or '-'} — QTD {texto_qtd} —")
+            rotulo_numero_item.configure(text=f"ITEM {formatar_numero_inteiro(item['numero_item'])}")
+            titulo_item.configure(text=f"— {item['codigo']} — {descricao}")
             contador_item.configure(text=f"Item {estado['indice']+1}/{len(ativos)}")
             janela.title(f"Pesquisa de preços — Item {estado['indice']+1} de {len(ativos)}")
             for widget in corpo.winfo_children():
