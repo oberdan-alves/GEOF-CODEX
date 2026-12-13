@@ -280,6 +280,7 @@ def montar_ranking_itens(mapa_fornecedores, fornecedores_texto_completo, excluid
                 ordem_codigos.append(codigo)
             itens_index[codigo]["propostas"].append({
                 "fornecedor": texto_completo,
+                "data_proposta": dados.get("data_proposta") or "",
                 "quantidade": item.get("quantidade"),
                 "unitario": unitario,
                 "total": float(calcular_total_proposta(item.get("quantidade"), unitario)),
@@ -386,6 +387,7 @@ def gerar_pdf_ranking_sis(caminho_pdf, codigo_cotacao, ano, ranking):
 
     fornecedores_itens = {}
     ordem_fornecedores = []
+    datas_fornecedores = {}
     for codigo, info in ranking:
         for p in info.get("propostas", []):
             fornecedor = p.get("fornecedor", "")
@@ -394,6 +396,8 @@ def gerar_pdf_ranking_sis(caminho_pdf, codigo_cotacao, ano, ranking):
             if fornecedor not in fornecedores_itens:
                 fornecedores_itens[fornecedor] = []
                 ordem_fornecedores.append(fornecedor)
+            if p.get("data_proposta") and not datas_fornecedores.get(fornecedor):
+                datas_fornecedores[fornecedor] = str(p.get("data_proposta"))
             fornecedores_itens[fornecedor].append((codigo, p))
 
     ordem_fornecedores.sort(key=normalizar_texto)
@@ -406,7 +410,11 @@ def gerar_pdf_ranking_sis(caminho_pdf, codigo_cotacao, ano, ranking):
     cabecalho = ["ITEM", "CÓDIGO", "QTD", "UNITÁRIO", "TOTAL", "PRAZO", "MARCA"]
 
     for fornecedor in ordem_fornecedores:
-        story.append(Paragraph(escape(fornecedor), forn_estilo))
+        data_forn = datas_fornecedores.get(fornecedor, "")
+        texto_forn = escape(fornecedor)
+        if data_forn:
+            texto_forn += f" — DATA DA PROPOSTA: {escape(data_forn)}"
+        story.append(Paragraph(texto_forn, forn_estilo))
         dados = [cabecalho[:]]
         for sequencia, (codigo, p) in enumerate(fornecedores_itens[fornecedor], start=1):
             prazo_txt = f'{p["prazo"]} dias' if p.get("prazo") else "—"
@@ -788,7 +796,9 @@ class MapaMixin:
 
         cnpj = getattr(self, "_cnpjs_fornecedores_wizard", {}).get(normalizar_texto(nome))
         self.wizard_cabecalho.configure(
-            text=f"Fornecedor {self.indice_fornecedor_atual + 1} de {total_fornecedores} — "
+            text=f"COTAÇÃO {getattr(self, '_codigo_cotacao_atual', '')}/"
+                 f"{getattr(self, '_ano_atual_wizard', '')} — "
+                 f"Fornecedor {self.indice_fornecedor_atual + 1} de {total_fornecedores} — "
                  f"{nome} — CNPJ: {cnpj or 'Não informado'}")
 
         topo = ctk.CTkFrame(self.wizard_conteudo, fg_color="transparent")
@@ -829,7 +839,9 @@ class MapaMixin:
         for i, item in enumerate(self.linhas_resultado):
             numero_item = item.get("ITEM")
             codigo = str(item.get("CODIGO") or "")
-            descricao = str(item.get("DESCRICAO") or "")
+            descricao = " ".join(str(item.get("DESCRICAO") or "").split())
+            if len(descricao) > 100:
+                descricao = descricao[:97].rstrip() + "..."
             un = str(item.get("UN") or "")
             qtd_cotada = item.get("QTD")
             salvo = itens_salvos.get(codigo, {})
