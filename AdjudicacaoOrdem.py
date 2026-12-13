@@ -410,7 +410,10 @@ def montar_texto_relatorio_pesquisa(itens, codigo, ano, dados, sei=""):
         linhas.append("Fontes externas registradas:")
         titulos_mapa = dados.get("titulos_pesquisa") or TITULOS_PESQUISA_PADRAO
         fontes = fontes_pesquisa_item(item, titulos_mapa[0])
-        for titulo, valor in fontes:
+        for pos_fonte, (titulo, valor) in enumerate(fontes):
+            if pos_fonte == 0 and valor is None:
+                linhas.append(f"- {titulo}: {TEXTO_UNITARIO1_AUSENTE}")
+                continue
             linhas.append(f"- {titulo}: {moeda(valor)}" + (" — não integra o cálculo." if valor is None else "."))
         linhas.append(PERGUNTA_CESTA)
         linhas.append("Sim. As propostas mantidas estão habilitadas para a cesta."
@@ -489,6 +492,51 @@ def montar_texto_relatorio_pesquisa(itens, codigo, ano, dados, sei=""):
                "", "6. CONCLUSÃO", "As referências e as decisões por item estão discriminadas acima. As propostas retiradas não integram os cálculos finais. "
                "A comprovação das fontes, das propostas e dos pareceres mencionados deve acompanhar o processo."]
     return corrigir_textos_relatorio("\n".join(linhas))
+
+
+# ADJUDICACAO_RELATORIOS_UNIT1_IMAGENS_V1
+TEXTO_UNITARIO1_AUSENTE = ("Média não informada/localizada conforme imagem anexada ao processo "
+                           "— não integra o cálculo.")
+
+
+def gerar_imagens_relatorio_pdf(caminho_pdf, dpi=150):
+    """Gera um JPG por página do PDF e um JPG único com as páginas empilhadas."""
+    import glob
+    import fitz  # PyMuPDF
+    from PIL import Image
+
+    base = os.path.splitext(caminho_pdf)[0]
+    for antigo in glob.glob(glob.escape(base) + " - PÁGINA *.jpg"):
+        try:
+            os.remove(antigo)
+        except OSError:
+            pass
+    paginas, arquivos = [], []
+    with fitz.open(caminho_pdf) as documento:
+        total = len(documento)
+        for i, pagina in enumerate(documento, 1):
+            pix = pagina.get_pixmap(dpi=dpi, alpha=False)
+            imagem = Image.frombytes("RGB", (pix.width, pix.height), pix.samples)
+            destino = f"{base} - PÁGINA {i:02d} DE {total:02d}.jpg"
+            imagem.save(destino, "JPEG", quality=90)
+            paginas.append(imagem)
+            arquivos.append(destino)
+    if not paginas:
+        return arquivos, None
+    largura = max(img.width for img in paginas)
+    altura = sum(img.height for img in paginas)
+    combinado = Image.new("RGB", (largura, altura), "white")
+    y = 0
+    for img in paginas:
+        combinado.paste(img, (0, y))
+        y += img.height
+    limite = 65000  # limite de dimensão do formato JPEG
+    if altura > limite:
+        fator = limite / altura
+        combinado = combinado.resize((max(1, int(largura * fator)), limite), Image.LANCZOS)
+    caminho_completo = f"{base} - COMPLETO.jpg"
+    combinado.save(caminho_completo, "JPEG", quality=90)
+    return arquivos, caminho_completo
 
 
 def gerar_pdf_relatorio_pesquisa(caminho, texto):
@@ -664,7 +712,8 @@ def gerar_pdf_relatorio_pesquisa_planilha(caminho, itens):
                P("Quantidade", s_cab), P(quantidade if quantidade is not None else "—")]]
         for tit, cont in (
             ("Descrição resumida", " ".join(str(item.get("descricao", "")).split())),
-            ("Média dos valores de notas fiscais para o item encontradas no mapa de preços do DF - art 88 inciso I", num(gdf)),
+            ("Média dos valores de notas fiscais para o item encontradas no mapa de preços do DF - art 88 inciso I",
+             num(gdf) if gdf is not None else TEXTO_UNITARIO1_AUSENTE),
             ("Demais preços públicos - art 88 inciso II", txt_pub),
             ("Valores provenientes de pesquisa direta com fornecedores - art 88, inciso IV", txt_for),
         ):
@@ -2148,6 +2197,19 @@ class AdjudicacaoOrdemMixin:
                 messagebox.showwarning(
                     "Relatório de Pesquisa de Preços - Planilha",
                     f"Os demais documentos foram gerados, mas não foi possível gerar a versão planilha: {erro_planilha}")
+            erros_imagem = []
+            for pdf_relatorio in (caminho_relatorio, os.path.join(
+                    self._pasta_cotacao_atual, "RELATÓRIO DA PESQUISA - PLANILHA.PDF")):
+                if not os.path.isfile(pdf_relatorio):
+                    continue
+                try:
+                    gerar_imagens_relatorio_pdf(pdf_relatorio)
+                except Exception as erro_imagem:
+                    erros_imagem.append(f"{os.path.basename(pdf_relatorio)}: {erro_imagem}")
+            if erros_imagem:
+                messagebox.showwarning(
+                    "Imagens dos relatórios",
+                    "Os PDFs foram gerados, mas não foi possível gerar as imagens:\n" + "\n".join(erros_imagem))
         except Exception as e:
             messagebox.showerror("Erro ao gerar Mapa Comparativo", str(e))
             return
@@ -2484,10 +2546,23 @@ class AdjudicacaoOrdemMixin:
             item = atuais()
             filha = ctk.CTkToplevel(janela)
             filha.title(f"Art. 88, II — Pesquisa de preços — Item {formatar_numero_inteiro(item['numero_item'])}")
-            filha.geometry("1280x640")
+            # ADJUDICACAO_ART88_TELA_V2 — janela ampla e centralizada
+            filha.update_idletasks()
+            try:
+                escala = filha._get_window_scaling()
+            except Exception:
+                escala = 1.0
+            larg_tela = int(filha.winfo_screenwidth() / escala)
+            alt_tela = int(filha.winfo_screenheight() / escala)
+            larg_j = min(larg_tela, max(1050, int(larg_tela * 0.92)))
+            alt_j = min(alt_tela - 60, max(560, int(alt_tela * 0.85)))
+            pos_x = max(0, (larg_tela - larg_j) // 2)
+            pos_y = max(0, (alt_tela - alt_j) // 2 - 20)
+            geometria_art88 = f"{larg_j}x{alt_j}+{pos_x}+{pos_y}"
+            filha.geometry(geometria_art88)
             filha.minsize(1050, 480)
             filha.transient(janela)
-            centralizar_janela(filha)
+            filha.after(150, lambda: filha.winfo_exists() and filha.geometry(geometria_art88))
             filha.grab_set()
             ctk.CTkLabel(filha, text="Art. 88, II — Preços públicos",
                          font=destaque).pack(anchor="w", padx=16, pady=(12, 2))
@@ -2506,7 +2581,8 @@ class AdjudicacaoOrdemMixin:
             acoes.pack(side="bottom", fill="x", padx=12, pady=12)
             grade = ctk.CTkScrollableFrame(filha)
             grade.pack(fill="both", expand=True, padx=12, pady=6)
-            grade.grid_columnconfigure(1, weight=1)
+            grade.grid_columnconfigure(1, weight=3)
+            grade.grid_columnconfigure(4, weight=1)
             for coluna, titulo in enumerate(("IDENTIFICAÇÃO", "DESCRIÇÃO", "UNITÁRIO",
                                              "RETIRAR", "MOTIVO DA RETIRADA", "")):
                 ctk.CTkLabel(grade, text=titulo, font=("Segoe UI", 15, "bold")).grid(
@@ -2524,7 +2600,7 @@ class AdjudicacaoOrdemMixin:
                 for i, widgets in enumerate(linhas, 1):
                     widgets[0].configure(text=f"Preço Público {i}")
                     for coluna, widget in enumerate(widgets):
-                        widget.grid(row=i, column=coluna, padx=8, pady=6,
+                        widget.grid(row=i, column=coluna, padx=6, pady=3,
                                     sticky="w" if coluna in (3, 4) else "ew")
 
             def excluir(widgets):
@@ -2566,8 +2642,8 @@ class AdjudicacaoOrdemMixin:
 
             def incluir(registro=None):
                 rotulo = ctk.CTkLabel(grade, font=("Segoe UI", 16), anchor="w")
-                descricao = ctk.CTkEntry(grade, font=("Segoe UI", 16), height=36)
-                unitario = ctk.CTkEntry(grade, font=("Segoe UI", 16), width=130, height=36)
+                descricao = ctk.CTkEntry(grade, font=("Segoe UI", 16), height=32)
+                unitario = ctk.CTkEntry(grade, font=("Segoe UI", 16), width=160, height=32)
                 var_retirar = tk.BooleanVar(master=filha, value=bool(registro and registro.get("retirado")))
                 var_motivo = tk.StringVar(
                     master=filha,
@@ -2615,6 +2691,44 @@ class AdjudicacaoOrdemMixin:
                 unitario.bind("<KeyRelease>", destacar_unitario, add="+")
                 unitario.bind("<FocusOut>", destacar_unitario, add="+")
                 destacar_unitario()
+
+                def rolar_para(widget_alvo):
+                    try:
+                        filha.update_idletasks()
+                        canvas = grade._parent_canvas
+                        altura_total = max(1, grade.winfo_height())
+                        canvas.yview_moveto(max(0.0, (widget_alvo.winfo_y() - 40) / altura_total))
+                    except Exception:
+                        pass
+
+                def avancar_enter(event=None, campo=unitario, atual=widgets):
+                    try:
+                        valor_digitado = numero_pesquisa(campo.get())
+                    except ValueError:
+                        valor_digitado = None
+                    if valor_digitado is None:
+                        messagebox.showwarning(
+                            "Preço inválido",
+                            "Informe um valor unitário positivo, como 1.234,56.",
+                            parent=filha)
+                        campo.focus_set()
+                        return "break"
+                    campo.delete(0, "end")
+                    campo.insert(0, texto_unitario_edicao(valor_digitado))
+                    destacar_unitario()
+                    posicao = linhas.index(atual) if atual in linhas else len(linhas) - 1
+                    if posicao + 1 < len(linhas):
+                        proximo = linhas[posicao + 1][2]
+                        proximo.focus_set()
+                        proximo.select_range(0, "end")
+                        filha.after(30, lambda: rolar_para(proximo))
+                    else:
+                        incluir()
+                        filha.after(30, lambda: rolar_para(linhas[-1][2]))
+                    return "break"
+
+                unitario.bind("<Return>", avancar_enter)
+                unitario.bind("<KP_Enter>", avancar_enter)
                 linhas.append(widgets)
                 alinhar()
                 destacar()
@@ -2658,6 +2772,11 @@ class AdjudicacaoOrdemMixin:
 
             for registro in precos_publicos_item(item):
                 incluir(registro)
+            if not linhas:
+                incluir()
+            else:
+                filha.after(200, lambda: linhas and linhas[0][2].winfo_exists()
+                            and (linhas[0][2].focus_set(), linhas[0][2].select_range(0, "end")))
             ctk.CTkButton(acoes, text="INCLUIR PREÇO", font=("Segoe UI", 15, "bold"), height=40, command=incluir).pack(side="left", padx=4)
             ctk.CTkButton(acoes, text="SALVAR PREÇOS", font=("Segoe UI", 15, "bold"), height=40, command=gravar_subtela).pack(side="right", padx=4)
             ctk.CTkButton(acoes, text="CANCELAR", font=("Segoe UI", 15, "bold"), height=40, command=fechar_subtela).pack(side="right", padx=4)
