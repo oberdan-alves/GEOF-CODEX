@@ -2577,6 +2577,45 @@ class AdjudicacaoOrdemMixin:
                          font=("Segoe UI", 14, "bold")).pack(side="left", padx=(0, 16))
             ctk.CTkLabel(legenda, text="■ PREÇO ABAIXO DE 50%", text_color=COR_ABAIXO_50_PUBLICO,
                          font=("Segoe UI", 14, "bold")).pack(side="left")
+            # ADJUDICACAO_ART88_CONFERENCIA_V1 — valores apenas para conferência do operador
+            conferencia = ctk.CTkFrame(legenda, fg_color="#3A3A00", border_width=2,
+                                       border_color="#FFD700", corner_radius=8)
+            conferencia.pack(side="left", padx=(24, 0))
+            ctk.CTkLabel(conferencia, text="Valores desta Tela para conferência: ",
+                         text_color="#FFD700", font=("Segoe UI", 14, "bold")).pack(
+                side="left", padx=(10, 4), pady=4)
+            rotulo_conferencia = ctk.CTkLabel(conferencia, text="", text_color="#FFFFFF",
+                                              font=("Segoe UI", 14, "bold"))
+            rotulo_conferencia.pack(side="left", padx=(0, 10), pady=4)
+
+            def atualizar_conferencia():
+                """Somente exibição: não grava, não altera item e não entra em cálculos."""
+                try:
+                    valores = []
+                    for widgets_conf in linhas:
+                        try:
+                            valor_conf = numero_pesquisa(widgets_conf[2].get())
+                        except ValueError:
+                            valor_conf = None
+                        if valor_conf is not None:
+                            valores.append(valor_conf)
+                    if not valores:
+                        texto_conf = ("Menor Preço: —  |  Média: —  |  "
+                                      "Mediana: —  |  Maior Preço: —")
+                    else:
+                        valores = sorted(valores)
+                        qtd = len(valores)
+                        meio = qtd // 2
+                        mediana_conf = (valores[meio] if qtd % 2
+                                        else (valores[meio - 1] + valores[meio]) / 2)
+                        media_conf = sum(valores) / qtd
+                        texto_conf = (f"Menor Preço: {formatar_pesquisa(valores[0])}  |  "
+                                      f"Média: {formatar_pesquisa(media_conf)}  |  "
+                                      f"Mediana: {formatar_pesquisa(mediana_conf)}  |  "
+                                      f"Maior Preço: {formatar_pesquisa(valores[-1])}")
+                    rotulo_conferencia.configure(text=texto_conf)
+                except Exception:
+                    pass
             acoes = ctk.CTkFrame(filha, fg_color="transparent")
             acoes.pack(side="bottom", fill="x", padx=12, pady=12)
             grade = ctk.CTkScrollableFrame(filha)
@@ -2602,6 +2641,7 @@ class AdjudicacaoOrdemMixin:
                     for coluna, widget in enumerate(widgets):
                         widget.grid(row=i, column=coluna, padx=6, pady=3,
                                     sticky="w" if coluna in (3, 4) else "ew")
+            atualizar_conferencia()
 
             def excluir(widgets):
                 linhas.remove(widgets)
@@ -2687,6 +2727,7 @@ class AdjudicacaoOrdemMixin:
                         campo.configure(text_color=COR_ABAIXO_50_PUBLICO, border_color=COR_ABAIXO_50_PUBLICO)
                     else:
                         campo.configure(text_color=cor_txt, border_color=cor_brd)
+                    atualizar_conferencia()
 
                 unitario.bind("<KeyRelease>", destacar_unitario, add="+")
                 unitario.bind("<FocusOut>", destacar_unitario, add="+")
