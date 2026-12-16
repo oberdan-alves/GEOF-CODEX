@@ -1057,7 +1057,7 @@ def gerar_excel_mapa_comparativo(caminho, codigo, ano, itens, dados):
                 ws.cell(r+2, c+1, proposta.get('prazo'))
                 ws.cell(r+2, c+2, proposta.get('marca') or '')
             else:
-                ws.cell(r, c, 'CANCELADO' if item.get('cancelado') else texto_status_item(item) or ('DESERTO' if not propostas else 'PROPOSTA NÃO APRESENTADA'))
+                ws.cell(r, c, 'CANCELADO' if item.get('cancelado') else texto_status_item(item) or ('DESERTO' if not propostas else 'SEM PROPOSTA VÁLIDA'))
         ws.merge_cells(start_row=r+3, start_column=1, end_row=r+3, end_column=3)
         ws.cell(r+3, 1, 'Saldo remanescente')
         ws.cell(r+3, 4, _saldo_remanescente_mapa(item))
@@ -1409,7 +1409,7 @@ def gerar_pdf_mapa_comparativo(caminho_pdf, codigo_cotacao, ano, mapa_itens, obj
                 if cancelado:
                     texto_vazio = "CANCELADO"
                 else:
-                    texto_vazio = texto_status_item(item) or ("DESERTO" if not item["propostas"] else "PROPOSTA NÃO APRESENTADA")
+                    texto_vazio = texto_status_item(item) or ("DESERTO" if not item["propostas"] else "SEM PROPOSTA VÁLIDA")
                 linha1 += [Paragraph(texto_vazio, estilo_cel_bold), "", ""]
         linhas.append(linha1)
         estilos_extra += [

@@ -1,0 +1,36 @@
+{
+  "pasta_geof": "G:\\Meu Drive\\GEOF",
+  "ano": "2026",
+  "bimestre": "6",
+  "da_nome": "LOYANI KATRINA CABRAL IPAC",
+  "da_matricula": "1.661.866-1",
+  "super_nome": "",
+  "super_matricula": "",
+  "operadores": [
+    "BRUNO",
+    "CLAYTON",
+    "GUILHERME",
+    "JEFFERSON",
+    "OBERDAN"
+  ],
+  "ultimo_operador": "OBERDAN",
+  "ultima_planilha_tipo": "HRG",
+  "contatos_ordem": {
+    "GERENTE": "CREMILDA,  Fone: (61) 9 9523-1257",
+    "GERENTE_HRG": "WANDSON, Fone: (61) 9173-3605",
+    "NFL": "CLENILCE DIAS SILVA - Matr.1711246-X (61)9 9202-2307",
+    "NUAL_APS": "CARLOS EDUARDO LIRA DOS SANTOS, matrícula 1.709.549-2",
+    "NECFM": "RODRIGO TENÓRIO (MEZANINO ACIMA DO PAI)– (61) 9 9639-0162 ***CONSERTO DE EQUIPAMENTOS***",
+    "NPDOC_APSINV": "ANNA GARDENIA BASTOS MENDES - Matr.1442838-5 - 61 9283-6088",
+    "NFH": "MIRELLE CARDARELLI (61) 3449-7070/7071/7073",
+    "NECFM_HRG": "RODRIGO TENÓRIO (Mezanino Acima do PAI no HRG) (61) 9 9639-0162 ***MANUTENÇÃO EQUIPAMENTOS***",
+    "NUAL_HRG": "WEILLER MACHADO NOBRE ALVES (61) 3449-7092/7093/7094",
+    "NPDOC_HRGINV": "Anderson Carrascozza Rodrigues Pereira - Matr.1.442.917-9 - 61 994 343 504"
+  },
+  "email_ordem_signatario": {
+    "nome": "OBERDAN",
+    "matricula": "14366819",
+    "cargo": "gerente"
+  },
+  "texto_solicitacao_nf": "Prezado Fornecedor,\n\nCOTAÇÃO +COTAÇÃO/ANO DESCRIÇÃO RESUMIDA ITENS\n\nSolicitamos envio de NOTAS FISCAIS de V.Sa emitida para outros órgãos públicos ou privados de itens de mesma natureza para efetivarmos o fechamento do pleito, conforme legislação vigente:\n\nLEI Nº 14.133, DE 1º DE ABRIL DE 2021\nArt. 23. O valor previamente estimado da contratação deverá ser compatível com os valores praticados pelo mercado, considerados os preços constantes de bancos de dados públicos e as quantidades a serem contratadas, observadas a potencial economia de escala e as peculiaridades do local de execução do objeto.\nIV - pesquisa na base nacional de notas fiscais eletrônicas, na forma de regulamento.\n§ 4º Nas contratações diretas por inexigibilidade ou por dispensa, quando não for possível estimar o valor do objeto na forma estabelecida nos §§ 1º, 2º e 3º deste artigo, o contratado deverá comprovar previamente que os preços estão em conformidade com os praticados em contratações semelhantes de objetos de mesma natureza, por meio da apresentação de notas fiscais emitidas para outros contratantes no período de até 1 (um) ano anterior à data da contratação pela Administração, ou por outro meio idôneo.\n\n\nDECRETO Nº 44.330, DE 16 DE MARÇO DE 2023 (*)\nArt. 105. Nas contratações diretas por inexigibilidade ou dispensa de licitação, aplica-se o disposto no art. 90 deste Regulamento. (Artigo Alterado(a) pelo(a) Decreto 46308 de 25/09/2024)\n§ 1º Quando não for possível estimar o valor do objeto na forma estabelecida no art. 90 deste Regulamento, a justificativa de preços será dada com base em valores de contratações de objetos idênticos comercializados pela futura contratada, comprovados mediante apresentação de notas fiscais emitidas para outros contratantes, públicos ou privados, no período de até 1 ano anterior à data da contratação pela Administração, ou comprovados por outro meio idôneo. (Parágrafo Alterado(a) pelo(a) Decreto 46308 de 25/09/2024)\n§ 2º Excepcionalmente, caso a futura contratada não tenha comercializado o objeto anteriormente, a justificativa de preço de que trata o parágrafo anterior poderá ser realizada com objetos semelhantes de mesma natureza, devendo apresentar especificações técnicas que demonstrem similaridade com o objeto pretendido."
+}
