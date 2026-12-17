@@ -399,22 +399,33 @@ def montar_texto_relatorio_pesquisa(itens, codigo, ano, dados, sei=""):
               "Os fundamentos e as justificativas informados pelo responsável estão transcritos ao final.",
               "", "3. ANÁLISE POR ITEM"]
     for item in itens:
-        linhas += ["", f"ITEM {item['numero_item']} — {item['codigo']}",
-                   f"Descrição: {item['descricao']}", f"Unidade: {item.get('un') or 'não informada'}"]
+        linhas += ["", f"ITEM {item['numero_item']} — {item['codigo']}   {item['descricao']}"]
         if item.get("cancelado"):
             linhas.append("Situação: CANCELADO. Não participa do fechamento da adjudicação; não há conclusão de referência ou vencedor para este item neste relatório.")
         elif texto_status_item(item):
             linhas.append(f"Situação: {texto_status_item(item)}. {STATUS_ITEM[item['status_item']]}")
         else:
             linhas.append("Situação: item em análise na adjudicação.")
-        linhas.append("Fontes externas registradas:")
+        # ADJUDICACAO_RELATORIO_PESQUISA_FORMATO_V2
+        linhas += ["", "Fontes externas registradas:"]
         titulos_mapa = dados.get("titulos_pesquisa") or TITULOS_PESQUISA_PADRAO
         fontes = fontes_pesquisa_item(item, titulos_mapa[0])
-        for pos_fonte, (titulo, valor) in enumerate(fontes):
-            if pos_fonte == 0 and valor is None:
-                linhas.append(f"- {titulo}: {TEXTO_UNITARIO1_AUSENTE}")
-                continue
-            linhas.append(f"- {titulo}: {moeda(valor)}" + (" — não integra o cálculo." if valor is None else "."))
+
+        def numero_br(valor):
+            return f"{valor:,.4f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+        titulo_gdf, valor_gdf = fontes[0]
+        linhas += [f"    - {titulo_gdf}: ",
+                   "        " + (TEXTO_UNITARIO1_AUSENTE if valor_gdf is None else numero_br(valor_gdf))]
+        registros_publicos = precos_publicos_item(item)
+        if registros_publicos:
+            titulo_publico = registros_publicos[0].get("descricao") or "ART 88, II Preços Públicos"
+            valores_publicos = [numero_br(r["unitario"]) for r in registros_publicos
+                                if r.get("unitario") is not None]
+            linhas += ["", f"    - {titulo_publico}: ",
+                       "        " + ("; ".join(valores_publicos) if valores_publicos
+                                     else "não informado — não integra o cálculo.")]
+        linhas.append("")
         linhas.append(PERGUNTA_CESTA)
         linhas.append("Sim. As propostas mantidas estão habilitadas para a cesta."
                       if propostas_na_cesta(item) else AVISO_CESTA_SEM_PROPOSTAS)
@@ -424,30 +435,34 @@ def montar_texto_relatorio_pesquisa(itens, codigo, ano, dados, sei=""):
             linhas.append(f"- {proposta['fornecedor']}: {moeda(proposta['unitario'])}; marca: {proposta.get('marca') or 'não informada'}.")
         if not propostas:
             linhas.append("Nenhuma proposta mantida.")
+        linhas.append("")
         historico = item.get("precos_retirados") or []
         for grupo, titulo in [("superior", "FORNECEDORES RETIRADOS - 50% ACIMA"),
                               ("inferior", "FORNECEDORES RETIRADOS - 50% ABAIXO"),
                               ("analise", "FORNECEDORES RETIRADOS - ANÁLISE DA PROPOSTA")]:
-            linhas.append(titulo)
             registros = [p for p in historico if p.get("grupo") == grupo]
+            if not registros:
+                continue
+            linhas.append(titulo)
             for p in registros:
                 motivo = p.get("justificativa") or ("Preço acima de 50% da referência" if grupo == "superior" else
                           "Preço abaixo de 50% da referência" if grupo == "inferior" else "Justificativa não registrada")
                 linhas.append(f"- {p['fornecedor']}: {moeda(p['unitario'])}. Justificativa: {motivo}. Não participa da média e da mediana finais.")
-            if not registros:
-                linhas.append("Nenhum registro neste grupo.")
         registrados = {p.get("fornecedor_chave") for p in historico}
         sem_historico = [chave for chave in item.get("fornecedores_retirados", []) if chave not in registrados]
         if sem_historico:
             linhas.append("Retiradas antigas sem detalhamento completo: " + ", ".join(sem_historico) + ". Consultar documentação de suporte para valores e motivos.")
-        linhas.append("OBSERVAÇÃOITEM: " + (item.get("observacaoitem") or "Nenhuma observação registrada."))
+        observacao_item = (item.get("observacaoitem") or "").strip()
+        if observacao_item:
+            linhas.append("OBSERVAÇÃO ITEM: " + observacao_item)
         if item.get("cancelado"):
             continue
         valores = sorted(valores_cesta(item))
         qtd_propostas = len(propostas_para_calculo(item))
         qtd_fontes = sum(valor is not None for _, valor in fontes)
-        linhas.append(f"Conjunto final: {qtd_propostas} proposta(s) incluída(s) e "
-                      f"{qtd_fontes} valor(es) de pesquisas externas, totalizando {len(valores)} valor(es).")
+        linhas += ["Conjunto final: ",
+                   f"{qtd_propostas} proposta(s) incluída(s) e "
+                   f"{qtd_fontes} valor(es) de pesquisas externas, totalizando {len(valores)} valor(es).", ""]
         manual = referencia_publica_ativa(item)
         if manual is not None:
             ref = referencias_para_documentos(item)
@@ -464,21 +479,22 @@ def montar_texto_relatorio_pesquisa(itens, codigo, ano, dados, sei=""):
         else:
             media, mediana = mean(valores), median(valores)
             referencia = min(media, mediana)
-            linhas += ["Valores em ordem crescente: " + "; ".join(moeda(v) for v in valores) + ".",
-                       f"Soma: {moeda(sum(valores))}. Média: {moeda(sum(valores))} ÷ {len(valores)} = {moeda(media)}."]
+            linhas += ["Valores em ordem crescente: " + "; ".join(moeda(v) for v in valores) + ".", "",
+                       f"Soma: {moeda(sum(valores))}. Média: {moeda(sum(valores))} ÷ {len(valores)} = {moeda(media)}.", ""]
             meio = len(valores) // 2
             linhas.append(f"Mediana: termo central, posição {meio+1}: {moeda(mediana)}." if len(valores) % 2 else
                           f"Mediana: média dos termos nas posições {meio} e {meio+1}: ({moeda(valores[meio-1])} + {moeda(valores[meio])}) ÷ 2 = {moeda(mediana)}.")
-            linhas += [f"REFERÊNCIA FINAL: menor entre média ({moeda(media)}) e mediana ({moeda(mediana)}) = {moeda(referencia)}.",
+            linhas += ["", f"REFERÊNCIA FINAL: menor entre média ({moeda(media)}) e mediana ({moeda(mediana)}) = {moeda(referencia)}.", "",
                        f"Limites finais de revisão: inferior = {moeda(referencia)} × 0,5 = {moeda(referencia*0.5)}; superior = {moeda(referencia)} × 1,5 = {moeda(referencia*1.5)}."]
             if len(valores) < 3:
                 linhas.append("Atenção: conjunto com menos de três valores. A justificativa e os documentos de suporte fazem parte do processo.")
         idx = item.get("vencedor_idx")
         if not texto_status_item(item) and isinstance(idx, int) and 0 <= idx < len(propostas):
             p = propostas[idx]
-            linhas.append(f"Empresa vencedora selecionada: {p['fornecedor']} — {moeda(p['unitario'])}. A referência estatística e o preço da vencedora são informações distintas.")
+            linhas += ["", f"Empresa vencedora selecionada: {p['fornecedor']} — {moeda(p['unitario'])}."]
         else:
-            linhas.append("Empresa vencedora não selecionada.")
+            linhas += ["", "Empresa vencedora não selecionada."]
+        linhas.append("")
     # O mapa inclui as observações automaticamente na justificativa; no relatório
     # elas já estão na análise individual. Remove somente esses blocos conhecidos.
     justificativa = dados.get("texto_pesquisa") or ""
@@ -554,7 +570,11 @@ def gerar_pdf_relatorio_pesquisa(caminho, texto):
             story.append(Spacer(1, 6))
             continue
         destaque = linha.startswith(("ITEM ", "RELATÓRIO DE", "1. ", "2. ", "3. ", "4. ", "5. ", "6. "))
-        story.append(Paragraph(escape(linha), titulo if destaque else corpo))
+        recuo = len(linha) - len(linha.lstrip(" "))
+        estilo = titulo if destaque else corpo
+        if recuo and not destaque:
+            estilo = ParagraphStyle(f"RelatorioRecuo{recuo}", parent=corpo, leftIndent=recuo * 4)
+        story.append(Paragraph(escape(linha.strip()), estilo))
     def pagina(canvas, documento):
         canvas.saveState()
         canvas.setFont("Helvetica", 8)
@@ -1527,7 +1547,8 @@ def gerar_pdf_mapa_comparativo(caminho_pdf, codigo_cotacao, ano, mapa_itens, obj
         story.append(Spacer(1, 10))
 
     if observacoes:
-        for paragrafo in observacoes.split("\n\n"):
+        # ADJUDICACAO_OBS_PARAGRAFOS_V1 — uma mensagem por parágrafo (cada linha)
+        for paragrafo in observacoes.splitlines():
             paragrafo = paragrafo.strip()
             if paragrafo:
                 story.append(Paragraph(paragrafo, estilo_corpo))
@@ -2133,7 +2154,7 @@ class AdjudicacaoOrdemMixin:
             for campo in ("pesquisas", "precos_retirados", "observacaoitem", "cancelado", "status_item",
                           "titulos_pesquisa", "justificativas_retirada", "retiradas_pendentes",
                           "precos_publicos", "propostas_na_cesta",
-                          "referencia_publica_manual"):
+                          "referencia_publica_manual", "cancelado_sem_precos"):
                 if campo in decisao:
                     item[campo] = decisao[campo]
             item["precos_publicos"] = precos_publicos_item(item)
@@ -2155,6 +2176,12 @@ class AdjudicacaoOrdemMixin:
         observacoes_auto = (TEXTO_OBSERVACAO_PADRAO.format(itens=", ".join(itens_poucas_propostas))
                              if itens_poucas_propostas else "")
         observacoes_auto = "\n\n".join(t for t in (observacoes_auto, observacoes_status_itens(mapa_itens)) if t)
+        # ADJUDICACAO_CANCELA_SEM_PRECOS_V1 / V2 — uma observação por linha
+        cancelados_auto = [texto_cancelamento_automatico(it) for it in mapa_itens
+                           if it.get("cancelado") and it.get("cancelado_sem_precos")]
+        observacoes_auto = "\n".join(
+            linha.strip() for bloco in (observacoes_auto, *cancelados_auto)
+            for linha in (bloco or "").splitlines() if linha.strip())
 
         dados_extra = self._perguntar_dados_finalizacao(
             objeto_auto, observacoes_auto, montar_texto_pesquisa_justificativa(mapa_itens))
@@ -3196,6 +3223,39 @@ class AdjudicacaoOrdemMixin:
             self._salvar_campos_telas([item], campos_pesquisa)
             mostrar_item()
 
+        # ADJUDICACAO_CANCELA_SEM_PRECOS_V1
+        # ADJUDICACAO_CANCELA_SEM_PRECOS_V2
+        def aplicar_cancelamento_sem_precos(item):
+            """Cancelamento automático pelo mecanismo existente (item['cancelado']):
+            'pesquisa'     -> há fornecedores, mas sem UNITÁRIO 1 e sem Art. 88, II válido;
+            'fornecedores' -> houve propostas, mas todas foram retiradas (sem ganhador).
+            Item que nunca teve proposta permanece DESERTO; status de dispensa prevalece."""
+            tem_unitario = (item.get("pesquisas") or [None])[0] is not None
+            publicos_validos = [p for p in precos_publicos_item(item)
+                                if not p.get("retirado") and p.get("unitario") is not None]
+            manual = (item.get("referencia_publica_manual") or {}).get("ativo") is True
+            propostas = item.get("propostas") or []
+            originais = item.get("propostas_originais") or []
+            motivo = None
+            if not item.get("status_item"):
+                if propostas and not tem_unitario and not publicos_validos and not manual:
+                    motivo = "pesquisa"
+                elif originais and not propostas:
+                    motivo = "fornecedores"
+            if motivo:
+                item["cancelado"] = True
+                item["cancelado_sem_precos"] = motivo
+            elif item.get("cancelado_sem_precos"):
+                # Desfaz apenas o cancelamento automático desta regra.
+                item["cancelado"] = False
+                item["cancelado_sem_precos"] = False
+            else:
+                return
+            self._salvar_campos_telas([item], ("cancelado", "cancelado_sem_precos"))
+            if motivo:
+                messagebox.showinfo("Item cancelado", texto_cancelamento_automatico(item),
+                                    parent=janela)
+
         def confirmar_item():
             precos = ler()
             if precos is None:
@@ -3208,6 +3268,7 @@ class AdjudicacaoOrdemMixin:
             item["observacaoitem"] = entry_observacao.get("1.0", "end").strip()
             if not salvar_atual():
                 return
+            aplicar_cancelamento_sem_precos(item)
             if estado["indice"] == len(ativos)-1:
                 resultado.extend(nomes())
                 janela.destroy()
@@ -3319,7 +3380,10 @@ class AdjudicacaoOrdemMixin:
         janela.minsize(950, 750)
         janela.grab_set()
 
-        conteudo = ctk.CTkScrollableFrame(janela)
+        # ADJUDICACAO_LAYOUT_DADOS_MAPA_V1 — tela fixa; cada campo rola sozinho.
+        rodape_dados = ctk.CTkFrame(janela, fg_color="transparent")
+        rodape_dados.pack(side="bottom", fill="x")
+        conteudo = ctk.CTkFrame(janela)
         conteudo.pack(fill="both", expand=True, padx=16, pady=10)
         ctk.CTkLabel(conteudo, text="Publicação da cotação:", font=("Segoe UI", 20, "bold"),
                      text_color=COR_TEXTO).pack(anchor="w", padx=16, pady=(12, 4))
@@ -3327,14 +3391,16 @@ class AdjudicacaoOrdemMixin:
         var_publicacao = tk.StringVar(master=janela, value=publicacao_salva if publicacao_salva in OPCOES_PUBLICACAO else OPCOES_PUBLICACAO[0])
         ctk.CTkOptionMenu(conteudo, values=OPCOES_PUBLICACAO, variable=var_publicacao,
                           font=("Segoe UI", 18), width=240).pack(anchor="w", padx=16)
-        ctk.CTkLabel(conteudo, text="Publicação no Diário Oficial — texto do rodapé (editável):",
-                     font=("Segoe UI", 20, "bold")).pack(anchor="w", padx=16, pady=(12, 4))
-        entry_publicacao = ctk.CTkTextbox(conteudo, height=80, font=("Segoe UI", 18))
-        entry_publicacao.pack(fill="x", padx=16)
+        linha_publicacao = ctk.CTkFrame(conteudo, fg_color="transparent")
+        linha_publicacao.pack(fill="x", padx=16, pady=(12, 4))
+        ctk.CTkLabel(linha_publicacao, text="Publicação no Diário Oficial — texto do rodapé (editável):",
+                     font=("Segoe UI", 20, "bold")).pack(side="left", padx=(0, 10))
+        entry_publicacao = ctk.CTkTextbox(linha_publicacao, height=40, font=("Segoe UI", 18), wrap="none")
+        entry_publicacao.pack(side="left", fill="x", expand=True)
         entry_publicacao.insert("1.0", dados_salvos.get("texto_publicacao", TEXTO_PUBLICACAO_PADRAO))
         ctk.CTkLabel(conteudo, text="OBJETO da cotação (título do mapa):", font=("Segoe UI", 20, "bold"),
                      text_color=COR_TEXTO).pack(anchor="w", padx=16, pady=(16, 4))
-        entry_objeto = ctk.CTkTextbox(conteudo, height=100, font=("Segoe UI", 18))
+        entry_objeto = ctk.CTkTextbox(conteudo, height=40, font=("Segoe UI", 18), wrap="none")
         entry_objeto.pack(fill="x", padx=16)
         if objeto_auto:
             entry_objeto.insert("1.0", objeto_auto)
@@ -3348,7 +3414,7 @@ class AdjudicacaoOrdemMixin:
         ctk.CTkLabel(conteudo, text="Observações (editável — já preenchido quando aplicável):",
                      font=("Segoe UI", 20, "bold"), text_color=COR_TEXTO).pack(anchor="w", padx=16, pady=(12, 4))
         entry_obs = ctk.CTkTextbox(conteudo, height=180, font=("Segoe UI", 18))
-        entry_obs.pack(fill="x", padx=16)
+        entry_obs.pack(fill="both", expand=True, padx=16, pady=(0, 12))
         if observacoes_auto:
             entry_obs.insert("1.0", observacoes_auto)
 
@@ -3373,8 +3439,8 @@ class AdjudicacaoOrdemMixin:
                 return
             janela.destroy()
 
-        ctk.CTkButton(janela, text="Gerar Mapa Comparativo", font=("Segoe UI", 20, "bold"), height=46,
-                      fg_color=COR_DESTAQUE, command=confirmar).pack(pady=18)
+        ctk.CTkButton(rodape_dados, text="Gerar Mapa Comparativo", font=("Segoe UI", 20, "bold"), height=46,
+                      fg_color=COR_DESTAQUE, command=confirmar).pack(pady=(4, 14))
         janela.protocol("WM_DELETE_WINDOW", confirmar)
         self.wait_window(janela)
         return resultado
@@ -3403,6 +3469,7 @@ class AdjudicacaoOrdemMixin:
                 "codigo": item["codigo"],
                 "vencedor_idx": item.get("vencedor_idx"),
                 "cancelado": bool(item.get("cancelado")),
+                "cancelado_sem_precos": (item.get("cancelado_sem_precos") or False) if item.get("cancelado") else False,
                 "status_item": item.get("status_item", ""),
                 "fornecedores_retirados": item.get("fornecedores_retirados", []),
                 "precos_retirados": item.get("precos_retirados", []),
@@ -3426,6 +3493,22 @@ class AdjudicacaoOrdemMixin:
             messagebox.showerror("Erro ao salvar", f"Não foi possível salvar as decisões:\n{e}")
             return False
         return True
+
+
+# ADJUDICACAO_CANCELA_SEM_PRECOS_V1
+TEXTO_CANCELADO_SEM_PRECOS = ("ITEM {item} CANCELADO por não localização de preços válidos em "
+                              "pesquisas de preços do Mapa de Preços GDF e Art. 88, II")
+# ADJUDICACAO_CANCELA_SEM_PRECOS_V2
+TEXTO_CANCELADO_SEM_FORNECEDOR = ("ITEM {item} CANCELADO por não localização de preços válidos na "
+                                  "pesquisa de mercado com os fornecedores participantes")
+
+
+def texto_cancelamento_automatico(item):
+    """Mensagem do cancelamento automático conforme o motivo registrado."""
+    modelo = (TEXTO_CANCELADO_SEM_FORNECEDOR
+              if item.get("cancelado_sem_precos") == "fornecedores"
+              else TEXTO_CANCELADO_SEM_PRECOS)
+    return modelo.format(item=formatar_numero_inteiro(item["numero_item"]))
 
 
 def re_sub_nome_arquivo(nome):
